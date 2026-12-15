@@ -15,6 +15,10 @@ on:
         description: "<release id>--<client id>, set by the dispatcher"
         required: true
         type: string
+      publication:
+        description: "Attested publication.json from the approved release"
+        required: true
+        type: string
       release_set:
         description: "Exact release set JSON (brightweb-release.json shape)"
         required: true
@@ -114,6 +118,34 @@ jobs:
             echo "branch=bw-upgrade/$release_id"
           } >> "$GITHUB_OUTPUT"
 
+      # Authenticate the verifier itself before importing it. No client files,
+      # installation scripts or dispatcher-supplied code run in this step.
+      - name: Verify approved publisher and package bytes
+        working-directory: ${{ runner.temp }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BW_APPROVED_PUBLICATION_SHA256: ${{ vars.BW_APPROVED_PUBLICATION_SHA256 }}
+          PUBLICATION: ${{ inputs.publication }}
+        run: |
+          set -euo pipefail
+          [[ "$BW_APPROVED_PUBLICATION_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s' "$PUBLICATION" > publication.json
+          echo "$BW_APPROVED_PUBLICATION_SHA256  publication.json" | shasum -a 256 -c -
+          sha="$(jq -er .commit publication.json)"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          curl --fail --silent --show-error --max-time 30 "https://raw.githubusercontent.com/BWLeoRibeiro/brightweb-platform/$sha/scripts/publication.mjs" -o publication.mjs
+          echo "680bc39a895ad71ec2d3feaf99719c5bdb05a150c1f50b44c2ce44db43b41245  publication.mjs" | shasum -a 256 -c -
+          node --input-type=module <<'JS'
+          import { readFile, mkdir, writeFile } from "node:fs/promises";
+          import { verifyPublicationRecord } from "./publication.mjs";
+          const set = JSON.parse(await readFile("release-set.json", "utf8"));
+          const archives = await verifyPublicationRecord(JSON.parse(process.env.PUBLICATION), set);
+          await mkdir("bw-archives");
+          for (const [name, bytes] of archives) {
+            await writeFile("bw-archives/" + name.split("/").at(-1) + ".tgz", bytes, { flag: "wx" });
+          }
+          JS
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -155,6 +187,14 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
+
+      - name: Install only the authenticated CLI archive
+        if: steps.existing.outputs.url == ''
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/cli" --ignore-scripts --no-audit --no-fund "$RUNNER_TEMP/bw-archives/create-bw-app.tgz"
+          node --input-type=module -e 'import { checkInstalled } from "./publication.mjs"; await checkInstalled(process.cwd() + "/cli", "bw-archives", ["create-bw-app"]);'
 
       - name: Select package manager from the nearest committed lockfile
         id: manager
@@ -203,13 +243,11 @@ jobs:
         if: steps.existing.outputs.url == ''
         working-directory: ${{ inputs.app_directory }}
         env:
-          CLI_VERSION: ${{ steps.inputs.outputs.cli_version }}
+          npm_config_ignore_scripts: "true"
+          PNPM_CONFIG_IGNORE_SCRIPTS: "true"
           MANAGER: ${{ steps.manager.outputs.name }}
         run: |
           set -euo pipefail
-          # The CLI itself is fetched at the exact version of the release set,
-          # because its migration bundle must match the target packages.
-          npm install --prefix "$RUNNER_TEMP/cli" --ignore-scripts --no-audit --no-fund "create-bw-app@$CLI_VERSION"
           node "$RUNNER_TEMP/cli/node_modules/create-bw-app/bin/bw.mjs" upgrade \
             --package-manager "$MANAGER" \
             --release-set "$RUNNER_TEMP/release-set.json" \
@@ -237,6 +275,18 @@ jobs:
           # A dispatched client is a registered platform app, so "unsupported"
           # means the registry is wrong: fail so the rollout stops.
           case "$status" in upgraded|no-op) ;; *) echo "::error::Unexpected upgrade status $status"; exit 1 ;; esac
+
+      - name: Check installed BrightWeb contents against authenticated archives
+        if: steps.result.outputs.status == 'upgraded' || steps.result.outputs.status == 'no-op'
+        working-directory: ${{ inputs.app_directory }}
+        run: |
+          node --input-type=module <<'JS'
+          import { readFile } from "node:fs/promises";
+          const { checkInstalled } = await import(process.env.RUNNER_TEMP + "/publication.mjs");
+          const pkg = JSON.parse(await readFile("package.json", "utf8"));
+          const names = Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }).filter(n => n.startsWith("@brightweblabs/"));
+          await checkInstalled(process.cwd(), process.env.RUNNER_TEMP + "/bw-archives", names);
+          JS
 
       - name: Verify installed versions
         if: steps.result.outputs.status == 'upgraded' || steps.result.outputs.status == 'no-op'

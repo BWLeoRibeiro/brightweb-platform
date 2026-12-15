@@ -1,6 +1,7 @@
 import { orderFreshMigrationSources } from "./migration-order.mjs";
 import { fileOwnership, assertGeneratedFileInventory, MANAGED_PLATFORM_FILES, MODULE_SELECTED_FILES } from "./file-policy.mjs";
 import fs from "node:fs/promises";
+import { planNotice } from "./notices.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
@@ -1883,6 +1884,9 @@ export async function createBrightwebClientApp(argvOptions, runtimeOptions = {})
       dbRegistry: dbModuleRegistry,
     });
   }
+
+  const notice = await planNotice(targetDir);
+  if (notice.write) await fs.writeFile(notice.write.targetPath, notice.write.content, { flag: "wx" });
 
   if (install) {
     const installCwd = workspaceMode ? workspaceRoot : targetDir;

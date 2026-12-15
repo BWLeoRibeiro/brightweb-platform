@@ -8,7 +8,6 @@
     "check:package-changesets": "node ./scripts/check-package-changesets.mjs",
     "check:compatibility-set": "node ./scripts/validate-compatibility-set.mjs",
     "check:create-bw-app-templates": "node ./scripts/check-create-bw-app-templates.mjs",
-    "check:distribution-registry": "node ./scripts/distribution/check-registry.mjs",
     "check:module-manifest": "node ./scripts/validate-module-manifest.mjs",
     "check:packed-release": "node ./scripts/check-packed-release.mjs",
     "changeset": "changeset",
@@ -41,7 +40,6 @@
     "test:database:admin": "node tests/database/admin-profile-visibility.mjs",
     "test:database": "node tests/integration/invitation-transactions.mjs",
     "test:consumer": "node tests/e2e/generated-app-smoke.mjs --real-backend",
-    "test:operations": "node tests/e2e/operations-smoke.mjs",
     "verify:release": "node ./scripts/verify-release.mjs",
     "test:runtime": "node tests/e2e/generated-app-smoke.mjs"
   },

@@ -21,8 +21,13 @@ env:
 
 jobs:
   version:
+    # Check before granting write access, including on reruns after a transfer.
     if: >-
+      github.repository == 'BWLeoRibeiro/brightweb-platform' &&
+      github.repository_id == '1178055363' &&
+      github.repository_owner_id == '187354407' &&
       github.ref == 'refs/heads/main' &&
+      github.event.workflow_run.workflow_id == 244460738 &&
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.head_branch == 'main' &&
@@ -107,13 +112,18 @@ jobs:
 
   release:
     needs: version
-    if: needs.version.outputs.publish == 'true'
+    if: >-
+      github.repository == 'BWLeoRibeiro/brightweb-platform' &&
+      github.repository_id == '1178055363' &&
+      github.repository_owner_id == '187354407' &&
+      needs.version.outputs.publish == 'true'
     environment: npm-publish
     permissions:
       # Changesets pushes version tags and creates GitHub releases.
       contents: write
       actions: read
       id-token: write
+      attestations: write
     runs-on: ubuntu-latest
     steps:
       - name: Require recorded approval for this run
@@ -147,16 +157,40 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
 
+      # Recovery is restricted to the same approved run and immutable checkout.
+      # Never re-enter Changesets when the run already recorded npm success.
+      - name: Look for a prior successful publish
+        id: prior
+        if: github.run_attempt > 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" > "$RUNNER_TEMP/artifacts.json"
+          jq -e '.total_count <= 100' "$RUNNER_TEMP/artifacts.json" >/dev/null
+          count="$(jq '[.artifacts[] | select(.name == "bw-publish-checkpoint")] | length' "$RUNNER_TEMP/artifacts.json")"
+          if [[ "$count" == 0 ]]; then exit 0; fi
+          test "$count" = 1
+          gh run download "$GITHUB_RUN_ID" --name bw-publish-checkpoint --dir "$RUNNER_TEMP/brightweb-publication"
+          test "$(cat "$RUNNER_TEMP/brightweb-publication/release-sha")" = "$CI_HEAD_SHA"
+          cmp brightweb-release.json "$RUNNER_TEMP/brightweb-publication/release-set.json"
+          echo "recover=true" >> "$GITHUB_OUTPUT"
+
       - name: Recheck current tested main after approval
         env:
           APPROVED_SHA: ${{ vars.BW_NPM_PUBLISH_SHA }}
         run: |
           test "$APPROVED_SHA" = "$CI_HEAD_SHA"
+          test "$GITHUB_SHA" = "$CI_HEAD_SHA"
+          test "$GITHUB_REPOSITORY" = BWLeoRibeiro/brightweb-platform
+          test "$GITHUB_REPOSITORY_OWNER_ID" = 187354407
+          test "$GITHUB_REPOSITORY_ID" = 1178055363
           test "$(git rev-parse HEAD)" = "$CI_HEAD_SHA"
           test "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" = "$CI_HEAD_SHA"
           git diff --exit-code HEAD --quiet
 
       - name: Create release PR or publish
+        if: steps.prior.outputs.recover != 'true'
         id: changesets
         uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d # v1
         with:
@@ -164,34 +198,57 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # Client distribution starts only from a real publication. The record is
-      # inert data: distribute-release.yml re-verifies it against npm and the
-      # committed compatibility set before any client is contacted.
-      - name: Record publication for client distribution
-        id: record
+      - name: Save actual publish outputs
         if: steps.changesets.outputs.published == 'true'
         env:
           PUBLISHED_PACKAGES: ${{ steps.changesets.outputs.publishedPackages }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/brightweb-publication"
+          printf '%s' "$PUBLISHED_PACKAGES" > "$RUNNER_TEMP/brightweb-publication/published-packages.json"
+          cp brightweb-release.json "$RUNNER_TEMP/brightweb-publication/release-set.json"
+          printf '%s' "$CI_HEAD_SHA" > "$RUNNER_TEMP/brightweb-publication/release-sha"
+
+      - name: Preserve publish checkpoint for this run
+        if: steps.changesets.outputs.published == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bw-publish-checkpoint
+          path: ${{ runner.temp }}/brightweb-publication/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Record publication for client distribution
+        id: record
+        if: steps.changesets.outputs.published == 'true' || steps.prior.outputs.recover == 'true'
+        env:
+          CI_RUN_ID: ${{ github.event.workflow_run.id }}
+          CI_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         run: |
           node --input-type=module -e '
             import { readFileSync } from "node:fs";
             import { releaseId } from "./scripts/distribution/release.mjs";
             console.log("release_id=" + releaseId(JSON.parse(readFileSync("brightweb-release.json", "utf8"))));
           ' >> "$GITHUB_OUTPUT"
-          mkdir -p "$RUNNER_TEMP/brightweb-publication"
-          printf '%s' "$PUBLISHED_PACKAGES" > "$RUNNER_TEMP/brightweb-publication/published-packages.json"
-          cp brightweb-release.json "$RUNNER_TEMP/brightweb-publication/release-set.json"
-          printf '%s' "$CI_HEAD_SHA" > "$RUNNER_TEMP/brightweb-publication/release-sha"
+          export PUBLISHED_PACKAGES="$(cat "$RUNNER_TEMP/brightweb-publication/published-packages.json")"
+          node scripts/record-publication.mjs
+
+      - name: Attest verified package digests
+        if: steps.record.outcome == 'success'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: ${{ runner.temp }}/brightweb-publication/publication.json
+          create-storage-record: false
 
       - name: Upload publication record
-        if: steps.changesets.outputs.published == 'true'
+        if: steps.record.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          overwrite: true
           name: brightweb-publication
           path: ${{ runner.temp }}/brightweb-publication/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 90
 
       - name: Published ${{ steps.record.outputs.release_id }}
-        if: steps.changesets.outputs.published == 'true'
+        if: steps.record.outcome == 'success'
         run: echo "Release recorded for Operations"

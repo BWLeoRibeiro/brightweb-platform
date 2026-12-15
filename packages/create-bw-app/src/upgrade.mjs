@@ -190,6 +190,7 @@ async function performUpgrade(moduleKey, argvOptions, runtimeOptions) {
   // separately; app-managed paths must still remain inside the app itself.
   await assertMutationTargets(migrationOwner, migrationPlan.writes.map(write => path.relative(migrationOwner, write.targetPath)));
   output.write(`bw upgrade\nPackages to update: ${plan.packageUpdates.length}\nManaged files to write: ${plan.fileWrites.length}\nObsolete managed files to remove: ${plan.fileDeletes.length}\nMigrations to append: ${migrationPlan.appends.length}\n`);
+  if (plan.noticeMessage) output.write(plan.noticeMessage + "\n");
   if (migrationPlan.recovered.length) output.write(`Previously written migrations verified for recovery: ${migrationPlan.recovered.length}\n`);
   if (throughMigration) output.write(`Migration cutoff: ${moduleKey} through ${throughMigration}\n`);
   for (const boundary of safetyBoundaries) {
@@ -209,7 +210,7 @@ async function performUpgrade(moduleKey, argvOptions, runtimeOptions) {
 
   for (const write of plan.fileWrites) {
     await fs.mkdir(path.dirname(write.targetPath), { recursive: true });
-    await fs.writeFile(write.targetPath, write.content, "utf8");
+    await fs.writeFile(write.targetPath, write.content, { encoding: "utf8", flag: write.flag ?? "w" });
   }
   for (const deletion of plan.fileDeletes) {
     await fs.unlink(deletion.targetPath);

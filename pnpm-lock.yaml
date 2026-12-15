@@ -123,64 +123,6 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
-  apps/operations:
-    dependencies:
-      '@brightweblabs/app-shell':
-        specifier: workspace:*
-        version: link:../../packages/app-shell
-      '@brightweblabs/core-auth':
-        specifier: workspace:*
-        version: link:../../packages/core-auth
-      '@brightweblabs/infra':
-        specifier: workspace:*
-        version: link:../../packages/infra
-      '@brightweblabs/theme':
-        specifier: workspace:*
-        version: link:../../packages/theme
-      '@brightweblabs/ui':
-        specifier: workspace:*
-        version: link:../../packages/ui
-      '@supabase/supabase-js':
-        specifier: ^2.110.8
-        version: 2.110.8
-      geist:
-        specifier: 1.7.2
-        version: 1.7.2(next@16.4.5(@types/node@20.19.43)(react-dom@19.2.4(react@19.2.4))(react@19.2.4))
-      lucide-react:
-        specifier: ^1.26.0
-        version: 1.26.0(react@19.2.4)
-      next:
-        specifier: 16.4.5
-        version: 16.4.5(@types/node@20.19.43)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
-      react:
-        specifier: 19.2.4
-        version: 19.2.4
-      react-dom:
-        specifier: 19.2.4
-        version: 19.2.4(react@19.2.4)
-      server-only:
-        specifier: ^0.0.1
-        version: 0.0.1
-    devDependencies:
-      '@tailwindcss/postcss':
-        specifier: ^4.3.3
-        version: 4.3.3
-      '@types/node':
-        specifier: ^20.19.43
-        version: 20.19.43
-      '@types/react':
-        specifier: ^19.2.17
-        version: 19.2.17
-      '@types/react-dom':
-        specifier: ^19.2.3
-        version: 19.2.3(@types/react@19.2.17)
-      tailwindcss:
-        specifier: ^4.3.3
-        version: 4.3.3
-      typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
-
   apps/platform-preview:
     dependencies:
       '@brightweblabs/app-shell':

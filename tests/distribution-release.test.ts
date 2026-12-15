@@ -12,8 +12,8 @@ import {
 const set = { contractVersion: 1, packages: { "@brightweblabs/ui": "1.5.8", "create-bw-app": "0.27.9" } };
 const published = [{ name: "@brightweblabs/ui", version: "1.5.8" }];
 
-function npmDoc(name: string, version: string, { provenance = true, integrity = "sha512-abc" } = {}) {
-  return { name, version, dist: { integrity, ...(provenance ? { attestations: { provenance: { predicateType: "x" } } } : {}) } };
+function npmDoc(name: string, version: string, { provenance = true, integrity = "sha512-" + Buffer.alloc(64).toString("base64") } = {}) {
+  return { name, version, dist: { integrity, ...(provenance ? { attestations: { provenance: { predicateType: "https://slsa.dev/provenance/v1" } } } : {}) } };
 }
 
 function fakeNpm(overrides: Record<string, (attempt: number) => { status: number; body?: unknown }> = {}) {
@@ -92,6 +92,8 @@ test("verifyPublication rejects wrong version, missing integrity, and missing pr
   const cases: [Record<string, unknown>, RegExp][] = [
     [npmDoc("@brightweblabs/ui", "1.5.7"), /version/],
     [npmDoc("@brightweblabs/ui", "1.5.8", { integrity: "sha1-abc" }), /integrity/],
+    [npmDoc("@brightweblabs/ui", "1.5.8", { integrity: "sha512-" }), /integrity/],
+    [{ ...npmDoc("@brightweblabs/ui", "1.5.8"), dist: { integrity: "sha512-" + Buffer.alloc(64).toString("base64"), attestations: { provenance: {} } } }, /provenance/],
     [npmDoc("@brightweblabs/ui", "1.5.8", { provenance: false }), /provenance/],
   ];
   for (const [body, reason] of cases) {

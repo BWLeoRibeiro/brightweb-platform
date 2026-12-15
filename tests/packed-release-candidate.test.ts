@@ -9,6 +9,7 @@ import test from "node:test";
 import {
   ALLOWED_SHARDS,
   PUBLIC_PACKAGE_NAMES,
+  assertPackedEdges,
   parseCliArgs,
   verifyCandidateArtifact,
 } from "../scripts/check-packed-release.mjs";
@@ -20,17 +21,28 @@ function sha256(bytes: Buffer | string) {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-async function createTarball(destPath: string, pkgJson: Record<string, unknown>) {
+async function createTarball(destPath: string, pkgJson: { name: string; version: string; dependencies?: Record<string, string> }, license?: string) {
   const staging = await fs.mkdtemp(path.join(os.tmpdir(), "bw-tgz-stage-"));
   try {
     const pkgDir = path.join(staging, "package");
     await fs.mkdir(pkgDir, { recursive: true });
-    await fs.writeFile(path.join(pkgDir, "package.json"), `${JSON.stringify(pkgJson, null, 2)}\n`);
+    const packageLicense = path.resolve(import.meta.dirname, "../packages", pkgJson.name.replace("@brightweblabs/", ""), "LICENSE");
+    await fs.writeFile(path.join(pkgDir, "LICENSE"), license ?? await fs.readFile(packageLicense, "utf8"));
+    await fs.writeFile(path.join(pkgDir, "package.json"), `${JSON.stringify({ ...pkgJson, license: "MIT" }, null, 2)}\n`);
     execFileSync("tar", ["-czf", destPath, "-C", staging, "package"]);
   } finally {
     await fs.rm(staging, { recursive: true, force: true });
   }
 }
+
+test("packed packages must carry the complete license and upstream notices", async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "bw-notice-test-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const file = path.join(root, "ui.tgz");
+  const pkg = { name: "@brightweblabs/ui", version: "1.0.0" };
+  await createTarball(file, pkg, "MIT License\n");
+  await assert.rejects(assertPackedEdges([file], { [pkg.name]: pkg.version }), /must ship the project MIT license/);
+});
 
 async function createValidCandidateDir(
   t: test.TestContext,
