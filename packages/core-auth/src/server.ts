@@ -97,7 +97,8 @@ export async function requireServerUserAccess(): Promise<ServerUserAccess> {
     return { ok: false, status: 401, error: "Não autorizado." };
   }
 
-  const { profileId, error: profileError } = await getProfileIdForUser(supabase, user.id);
+  const { profileId, error: profileError, revoked } = await getProfileIdForUser(supabase, user.id);
+  if (revoked) return { ok: false, status: 401, error: "Não autorizado." };
   if (!profileId) {
     return profileError
       ? { ok: false, status: 503, error: profileError }
@@ -105,6 +106,7 @@ export async function requireServerUserAccess(): Promise<ServerUserAccess> {
   }
 
   const { data: roleRaw, error: roleError } = await supabase.rpc("current_global_role");
+  if (roleError?.code === "PT401") return { ok: false, status: 401, error: "Não autorizado." };
   if (roleError) {
     console.error("[core-auth.requireServerUserAccess.role]", {
       userId: user.id,
@@ -291,13 +293,14 @@ export async function requireProjectReadAccess(projectId: string): Promise<Proje
 export async function getProfileIdForUser(
   supabase: Awaited<ReturnType<typeof createServerSupabase>>,
   userId: string,
-): Promise<{ profileId: string | null; error: string | null }> {
+): Promise<{ profileId: string | null; error: string | null; revoked?: boolean }> {
   const { data: profile, error } = await supabase
     .from("profiles")
     .select("id")
     .eq("user_id", userId)
     .maybeSingle<{ id: string }>();
 
+  if (error?.code === "PT401") return { profileId: null, error: "Não autorizado.", revoked: true };
   if (error) {
     console.error("[core-auth.getProfileIdForUser]", {
       userId,
@@ -321,9 +324,13 @@ export async function getServerAccess(): Promise<ServerAccess> {
     return { user: null, profile: null, role: null, isStaff: false, isAdmin: false, canAccessInsightsCms: false };
   }
 
-  const { profileId } = await getProfileIdForUser(supabase, user.id);
-
-  const { data: roleValue } = await supabase.rpc("current_global_role");
+  const { profileId, revoked } = await getProfileIdForUser(supabase, user.id);
+  const { data: roleValue, error } = revoked
+    ? { data: null, error: null }
+    : await supabase.rpc("current_global_role");
+  if (revoked || error?.code === "PT401") {
+    return { user: null, profile: null, role: null, isStaff: false, isAdmin: false, canAccessInsightsCms: false };
+  }
   const role = normalizeGlobalRole(typeof roleValue === "string" ? roleValue : null);
   const isStaff = resolvePostLoginPath(role) === "/dashboard";
   const isAdmin = role === "admin";

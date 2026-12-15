@@ -68,9 +68,15 @@ const withoutTimestamp = ({ generatedAt, ...report }) => report;
 function setup() {
   sql(`
     DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;
+    DROP SCHEMA IF EXISTS bw_auth_private CASCADE;
+    DROP SCHEMA IF EXISTS storage CASCADE;
     DROP SCHEMA IF EXISTS auth CASCADE; CREATE SCHEMA auth;
     CREATE SCHEMA IF NOT EXISTS extensions;
-    CREATE TABLE auth.users(id uuid PRIMARY KEY, email text, raw_user_meta_data jsonb, raw_app_meta_data jsonb, email_confirmed_at timestamptz);
+    CREATE TABLE auth.sessions(id uuid PRIMARY KEY, user_id uuid, not_after timestamptz);
+    CREATE SCHEMA storage;
+    CREATE TABLE storage.objects(id uuid PRIMARY KEY, owner_id text);
+    ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+    CREATE TABLE auth.users(id uuid PRIMARY KEY, banned_until timestamptz, email text, raw_user_meta_data jsonb, raw_app_meta_data jsonb, email_confirmed_at timestamptz);
     CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
     CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$ SELECT current_user::text $$;
     CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT '{}'::jsonb $$;
@@ -148,7 +154,7 @@ const session = (steps) => sql(`BEGIN; ${steps.map((step) => step.as === undefin
 try {
   docker(["run", "--detach", "--rm", "--name", container, "-e", "POSTGRES_HOST_AUTH_METHOD=trust", "postgres:17-alpine"]);
   docker(["exec", container, "sh", "-c", "attempt=0; until pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; do attempt=$((attempt+1)); [ $attempt -lt 300 ] || exit 1; sleep 0.1; done"]);
-  sql("CREATE ROLE authenticated; CREATE ROLE anon; CREATE ROLE service_role BYPASSRLS;");
+  sql("CREATE ROLE authenticated; CREATE ROLE authenticator; CREATE ROLE anon; CREATE ROLE service_role BYPASSRLS;");
 
   // Upgrade: an existing database from before the report RPC keeps the legacy
   // path. Every later migration is then applied in the real order.
@@ -171,7 +177,8 @@ try {
 
   const laterMigrations = (_migration, index) => index >= migrationIndex(initplanMigration);
   applyMigrations(laterMigrations);
-  applyMigrations(laterMigrations);
+  // Only replay the CRM optimization under test. Core rejects name collisions.
+  applyMigrations(({ name }) => name === initplanMigration);
   assert.equal(sql("SELECT prosecdef FROM pg_proc WHERE proname = 'get_crm_report_aggregates'"), "f", "the report RPC runs with invoker rights");
   const aggregated = withoutTimestamp(await staffReport());
   assert.deepEqual(aggregated, legacy, "aggregate and legacy reports are identical, including ordering and labels");

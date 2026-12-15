@@ -22,7 +22,7 @@ import { pathToFileURL } from "node:url";
 import { createBrightwebClientApp } from "../../packages/create-bw-app/src/generator.mjs";
 import { SELECTABLE_MODULES } from "../../packages/create-bw-app/src/constants.mjs";
 import { setupBrightwebFeature } from "../../packages/create-bw-app/src/setup.mjs";
-import { runCriticalWorkflowsBrowser, runLoginAndTaskBrowser, runWorkflowBrowser, runInvitationBrowser } from "./critical-workflows-browser.mjs";
+import { runSessionRecoveryBrowser, runCriticalWorkflowsBrowser, runLoginAndTaskBrowser, runWorkflowBrowser, runInvitationBrowser } from "./critical-workflows-browser.mjs";
 import { runCssLayerBrowser } from "./css-layer-browser.mjs";
 import { startSupabaseStub } from "./supabase-stub.mjs";
 import { CRM_TOTAL_CONTACTS, SECOND_PROFILE_ID, USER_EMAIL, USER_PASSWORD } from "./fixtures.mjs";
@@ -277,6 +277,8 @@ async function main() {
     await timed("next start ready", () => waitForServer(appUrl));
 
     if (backend) {
+      await timed("Realtime and Storage session invalidation", () => backend.checkRealtimeStorage());
+      await timed("session invalidation and recovery", () => backend.checkSessionInvalidation());
       const user = await backend.createUser({ email: "browser-admin@example.invalid", password: "Browser-test-only-2026!" });
       const project = await backend.createProject({ profileId: user.profileId });
       const cookies = await timed("real login and persisted task", () => runLoginAndTaskBrowser({ appUrl, additionalOrigins: [backend.url], credentials: user, ...project }));
@@ -287,6 +289,8 @@ async function main() {
       assert(delivery.delivered === true, "Auth mail must reach the local synthetic sink");
       const invitation = await backend.createInvitation({ email: invitedUser.email, inviterProfileId: user.profileId });
       await runInvitationBrowser({ appUrl, additionalOrigins: [backend.url], cookies, invitation, invitedUser });
+      // This revokes every session for the fixture admin, including the setup client.
+      await timed("browser session recovery", () => runSessionRecoveryBrowser({ appUrl, user, backend }));
       console.log("[smoke] PASS real Supabase consumer: production build, browser login, persisted task and campaign journeys");
       return;
     }

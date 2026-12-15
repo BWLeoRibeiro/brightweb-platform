@@ -79,7 +79,7 @@ for (const scope of ["admin", "orgs"]) {
   test(`${scope}-only follows exact Core assembly and retry adds no duplicate SQL`, async t => {
     const f = await fixture(t);
     const core = await f.upgrade("core", { targetDir: f.targetDir }, f.runtime);
-    assert.equal(core.migrationPlan.appends.length, 1);
+    assert.deepEqual(core.migrationPlan.appends.map((entry: any) => entry.originalFileName), f.pending.core);
     const dependent = await f.upgrade(scope, { targetDir: f.targetDir }, f.runtime);
     assert.deepEqual(dependent.migrationPlan.appends.map((entry: any) => entry.originalFileName), f.pending[scope]);
     assert(path.basename(core.migrationPlan.appends[0].targetPath) < path.basename(dependent.migrationPlan.appends[0].targetPath));

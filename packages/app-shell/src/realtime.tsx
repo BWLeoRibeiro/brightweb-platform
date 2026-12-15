@@ -303,6 +303,8 @@ export function ShellRealtimeBridge({
       },
       onAuth: (state) => {
         document.documentElement.dataset.brightwebRealtimeAuth = state;
+        // A sign-out in another tab invalidates the mounted viewer and its channels.
+        if (state === "NO_SESSION") window.location.replace("/login");
       },
       onStatus: (status, error) => {
         document.documentElement.dataset.brightwebRealtimeStatus = status;

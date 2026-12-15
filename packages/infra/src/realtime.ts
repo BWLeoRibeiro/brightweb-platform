@@ -53,20 +53,36 @@ export function subscribeToAppActivityEvents({
   supabase = createBrowserSupabaseClient(),
 }: AppActivitySubscriptionOptions) {
   const subscribedDomains = uniqueDomains(domains);
-  let channels: RealtimeChannel[] = [];
+  const channels: RealtimeChannel[] = [];
   let cancelled = false;
+  const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
+    if (event !== "SIGNED_OUT" || cancelled) return;
+    cleanup();
+    onAuth?.("NO_SESSION");
+    onStatus?.("NO_SESSION");
+  });
+
+  function cleanup() {
+    if (cancelled) return;
+    cancelled = true;
+    subscription.unsubscribe();
+    for (const channel of channels) void supabase.removeChannel(channel);
+    channels.length = 0;
+  }
 
   void (async () => {
     const { data, error } = await supabase.auth.getSession();
     if (cancelled) return;
 
     if (error) {
+      cleanup();
       onStatus?.("AUTH_ERROR", error);
       return;
     }
 
     const token = data.session?.access_token;
     if (!token) {
+      cleanup();
       onAuth?.("NO_SESSION");
       onStatus?.("NO_SESSION");
       return;
@@ -88,9 +104,11 @@ export function subscribeToAppActivityEvents({
           }))
         : [{ channelName, domain: undefined, filter: undefined }];
 
-    channels = channelConfigs.map((config) =>
-      supabase
-        .channel(config.channelName)
+    for (const config of channelConfigs) {
+      if (cancelled) break;
+      const channel = supabase.channel(config.channelName);
+      channels.push(channel);
+      channel
         .on(
           "postgres_changes",
           {
@@ -100,15 +118,19 @@ export function subscribeToAppActivityEvents({
             ...(config.filter ? { filter: config.filter } : {}),
           },
           (payload) => {
+            if (cancelled) return;
             const activityPayload = payload as AppActivityRealtimePayload;
             if (!config.domain || activityPayload.new.domain === config.domain)
               onInsert(activityPayload);
           }
         )
-        .subscribe((status, channelError) => onStatus?.(status, channelError))
-    );
+        .subscribe((status, channelError) => {
+          if (!cancelled) onStatus?.(status, channelError);
+        });
+    }
   })().catch((error) => {
     if (!cancelled) {
+      cleanup();
       onStatus?.(
         "ERROR",
         error instanceof Error
@@ -118,9 +140,5 @@ export function subscribeToAppActivityEvents({
     }
   });
 
-  return () => {
-    cancelled = true;
-    for (const channel of channels) void supabase.removeChannel(channel);
-    channels = [];
-  };
+  return cleanup;
 }
