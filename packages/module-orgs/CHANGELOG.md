@@ -1,5 +1,21 @@
 # @brightweblabs/module-orgs
 
+## 0.7.7
+
+### Patch Changes
+
+- e220c5b: Update package repository URLs to `BrightWeb-HQ/brightweb-platform` after the GitHub owner transfer.
+- 544eaa1: Include the MIT license and applicable upstream notices in published packages. New apps receive BRIGHTWEB-NOTICES.md. Updates to apps with a BrightWeb manifest add missing notices and preserve existing local notices.
+- Updated dependencies [e220c5b]
+- Updated dependencies [9991b23]
+- Updated dependencies [544eaa1]
+- Updated dependencies [17fbd84]
+- Updated dependencies [9991b23]
+  - @brightweblabs/app-shell@0.16.6
+  - @brightweblabs/core-auth@0.12.4
+  - @brightweblabs/infra@0.7.1
+  - @brightweblabs/ui@1.5.8
+
 ## 0.7.6
 
 ### Patch Changes

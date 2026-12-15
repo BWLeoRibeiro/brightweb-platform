@@ -1,5 +1,20 @@
 # @brightweblabs/core-auth
 
+## 0.12.4
+
+### Patch Changes
+
+- e220c5b: Update package repository URLs to `BrightWeb-HQ/brightweb-platform` after the GitHub owner transfer.
+- 9991b23: Require a live Supabase session for authenticated Data API requests. Reset rejected browser sessions at login. The forward Core migration revokes sessions for banned accounts, including existing bans, and refuses to replace a different PostgREST pre-request hook.
+- 544eaa1: Include the MIT license and applicable upstream notices in published packages. New apps receive BRIGHTWEB-NOTICES.md. Updates to apps with a BrightWeb manifest add missing notices and preserve existing local notices.
+- 17fbd84: Use neutral examples in public release notes, fixtures and project interface copy. Existing package exports remain available.
+- Updated dependencies [e220c5b]
+- Updated dependencies [544eaa1]
+- Updated dependencies [17fbd84]
+- Updated dependencies [9991b23]
+  - @brightweblabs/infra@0.7.1
+  - @brightweblabs/ui@1.5.8
+
 ## 0.12.3
 
 ### Patch Changes

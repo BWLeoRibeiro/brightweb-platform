@@ -1,5 +1,33 @@
 # create-bw-app
 
+## 0.28.0
+
+### Minor Changes
+
+- 6e16f1b: Add `bw upgrade --release-set <file> --result-file <file>` for automated client upgrades. The upgrade pins every installed BrightWeb package to the exact version named in a published release set instead of following npm `latest`. It refuses downgrades, packages missing from the set, a CLI version that differs from the set, and any option that widens scope (destructive migrations, migration cutoffs, starter refresh, stale fallbacks). It writes a machine-readable result: `upgraded`, `no-op`, `unsupported` for standalone sites without shared runtime packages, or `blocked`. The result lists package changes, appended and held migrations (flagging destructive and authorization-sensitive SQL) and managed-file drift. It also says whether the change needs human review. Without `--release-set`, `bw upgrade` behaves as before.
+
+### Patch Changes
+
+- 9991b23: Check staff access once per activity query while preserving per-event visibility and session revocation. The forward Core migration leaves customized activity policies unchanged.
+- 6e16f1b: Generated apps include a CRM migration that checks Staff access to CRM contacts once per query instead of once per contact. Who can read, change or delete contacts stays exactly the same, and the rules for adding or changing contacts are untouched. Large CRM reports read their contacts faster.
+- 6e16f1b: Build the CRM report from a single aggregate database query instead of reading every contact and organization row in pages. The new `get_crm_report_aggregates` function runs with the caller's permissions, so row level security still decides what each person sees. Report values, labels, ordering and recent activity stay the same, and reports are no longer limited to 5000 records. Apps that have not yet applied the new CRM migration keep the previous bounded report until they do. Generated apps include the forward migration.
+- e220c5b: Update package repository URLs to `BrightWeb-HQ/brightweb-platform` after the GitHub owner transfer.
+- 9991b23: Require a live Supabase session for authenticated Data API requests. Reset rejected browser sessions at login. The forward Core migration revokes sessions for banned accounts, including existing bans, and refuses to replace a different PostgREST pre-request hook.
+- 6e16f1b: Let organization members mark tasks ready for staff review with or without a written answer. Clarify the client readiness state and include a forward database migration that preserves submission history and staff acceptance.
+
+  Align member task rails with the shared task sections and fixed action footer, preserve authorized staff data during refresh to prevent flashing, and show recipient filters only for mixed task lists.
+
+  Allow project managers to permanently delete member tasks through a confirmed, revision-checked workflow that removes submissions and review history and supports safe retries.
+
+  Simplify member task rails into task, assignment and planning; move access and visibility actions into secondary disclosures and use plain visibility wording.
+
+- 6e16f1b: Check Staff access to organizations once per query instead of once per organization row, which speeds up reads such as the CRM report. Who can read, add, change or remove organizations stays the same. Generated apps include the forward Orgs migration.
+- 544eaa1: Include the MIT license and applicable upstream notices in published packages. New apps receive BRIGHTWEB-NOTICES.md. Updates to apps with a BrightWeb manifest add missing notices and preserve existing local notices.
+- 6e16f1b: Speed up project and task reads, including the tasks dashboard, without changing who can see what. A new forward Projects migration checks the caller's admin and staff roles and project memberships once per query instead of once per row.
+- 17fbd84: Use neutral examples in public release notes, fixtures and project interface copy. Existing package exports remain available.
+- 9991b23: Require a current Supabase session for authenticated activity subscriptions and Storage object operations. The Core migration requires Storage and activity RLS and preserves existing access rules. The activity client closes its channels on sign-out and returns open app tabs to login. Previously issued signed links retain their own expiry.
+- 6e16f1b: Load the tasks dashboard with one database call instead of 22. A new forward Projects migration adds `get_tasks_dashboard`, an invoker-rights function, so row-level security, profile scoping, sorting, paging limits and counts stay the same. Databases that have not applied the migration yet keep using the previous queries until they do.
+
 ## 0.27.8
 
 ### Patch Changes

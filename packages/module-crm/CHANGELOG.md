@@ -1,5 +1,25 @@
 # @brightweblabs/module-crm
 
+## 0.18.8
+
+### Patch Changes
+
+- 6e16f1b: Keep Portuguese day and month labels numeric in Projects and the CRM contacts table across runtime locale updates.
+- 6e16f1b: Build the CRM report from a single aggregate database query instead of reading every contact and organization row in pages. The new `get_crm_report_aggregates` function runs with the caller's permissions, so row level security still decides what each person sees. Report values, labels, ordering and recent activity stay the same, and reports are no longer limited to 5000 records. Apps that have not yet applied the new CRM migration keep the previous bounded report until they do. Generated apps include the forward migration.
+- e220c5b: Update package repository URLs to `BrightWeb-HQ/brightweb-platform` after the GitHub owner transfer.
+- 544eaa1: Include the MIT license and applicable upstream notices in published packages. New apps receive BRIGHTWEB-NOTICES.md. Updates to apps with a BrightWeb manifest add missing notices and preserve existing local notices.
+- 17fbd84: Use neutral examples in public release notes, fixtures and project interface copy. Existing package exports remain available.
+- Updated dependencies [e220c5b]
+- Updated dependencies [9991b23]
+- Updated dependencies [544eaa1]
+- Updated dependencies [17fbd84]
+- Updated dependencies [9991b23]
+  - @brightweblabs/app-shell@0.16.6
+  - @brightweblabs/core-auth@0.12.4
+  - @brightweblabs/infra@0.7.1
+  - @brightweblabs/module-orgs@0.7.7
+  - @brightweblabs/ui@1.5.8
+
 ## 0.18.7
 
 ### Patch Changes

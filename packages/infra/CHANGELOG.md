@@ -1,5 +1,14 @@
 # @brightweblabs/infra
 
+## 0.7.1
+
+### Patch Changes
+
+- e220c5b: Update package repository URLs to `BrightWeb-HQ/brightweb-platform` after the GitHub owner transfer.
+- 544eaa1: Include the MIT license and applicable upstream notices in published packages. New apps receive BRIGHTWEB-NOTICES.md. Updates to apps with a BrightWeb manifest add missing notices and preserve existing local notices.
+- 17fbd84: Use neutral examples in public release notes, fixtures and project interface copy. Existing package exports remain available.
+- 9991b23: Require a current Supabase session for authenticated activity subscriptions and Storage object operations. The Core migration requires Storage and activity RLS and preserves existing access rules. The activity client closes its channels on sign-out and returns open app tabs to login. Previously issued signed links retain their own expiry.
+
 ## 0.7.0
 
 ### Minor Changes
