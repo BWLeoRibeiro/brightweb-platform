@@ -14,9 +14,15 @@ test("activity realtime subscribes every requested domain with auth and cleans u
   const inserts: AppActivityRealtimePayload[] = [];
   const callbacks: Array<(payload: AppActivityRealtimePayload) => void> = [];
   let realtimeToken = "";
+  let notify!: (event: string) => void;
+  let detached = 0;
 
   const fakeClient = {
     auth: {
+      onAuthStateChange(callback: typeof notify) {
+        notify = callback;
+        return { data: { subscription: { unsubscribe() { detached++; } } } };
+      },
       getSession: async () => ({
         data: { session: { access_token: "session-token" } },
         error: null,
@@ -93,8 +99,16 @@ test("activity realtime subscribes every requested domain with auth and cleans u
   callbacks[1]?.(payload);
   assert.deepEqual(inserts, [payload]);
 
+  notify("TOKEN_REFRESHED");
+  assert.equal(removed.length, 0);
+  notify("SIGNED_OUT");
+  assert.equal(removed.length, 2);
+  assert.equal(statuses.at(-1), "NO_SESSION");
+  callbacks[0]?.(payload);
+  assert.deepEqual(inserts, [payload], "ignore queued events after logout");
   unsubscribe();
   assert.equal(removed.length, 2);
+  assert.equal(detached, 1);
 });
 
 test("activity realtime does not open channels after an early unsubscribe", async () => {
@@ -105,6 +119,7 @@ test("activity realtime does not open channels after an early unsubscribe", asyn
   let openedChannels = 0;
   const fakeClient = {
     auth: {
+      onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
       getSession: () => new Promise((resolve) => {
         resolveSession = resolve;
       }),
@@ -137,6 +152,7 @@ test("activity realtime reports a missing session without opening channels", asy
   const authStates: string[] = [];
   const fakeClient = {
     auth: {
+      onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
       getSession: async () => ({ data: { session: null }, error: null }),
     },
     realtime: { setAuth: async () => undefined },
@@ -158,4 +174,38 @@ test("activity realtime reports a missing session without opening channels", asy
   assert.equal(openedChannels, 0);
   assert.deepEqual(authStates, ["NO_SESSION"]);
   assert.deepEqual(statuses, ["NO_SESSION"]);
+});
+
+test("activity setup releases earlier channels if a later subscription fails", async () => {
+  const removed: string[] = [];
+  let detached = false;
+  const reported = Promise.withResolvers<string>();
+  const supabase = {
+    auth: {
+      onAuthStateChange: () => ({ data: { subscription: { unsubscribe() { detached = true; } } } }),
+      getSession: async () => ({ data: { session: { access_token: "fixture" } } }),
+    },
+    realtime: { setAuth: async () => undefined },
+    channel(name: string) {
+      return {
+        name,
+        on() { return this; },
+        subscribe() {
+          if (name.endsWith(":projects")) throw new Error("Subscription failed");
+          return this;
+        },
+      };
+    },
+    removeChannel: async ({ name }: { name: string }) => { removed.push(name); },
+  } as unknown as SupabaseClient;
+  subscribeToAppActivityEvents({
+    channelName: "test",
+    domains: ["crm", "projects"],
+    onInsert: () => undefined,
+    onStatus: reported.resolve,
+    supabase,
+  });
+  assert.equal(await reported.promise, "ERROR");
+  assert.deepEqual(removed, ["test:crm", "test:projects"]);
+  assert.equal(detached, true);
 });

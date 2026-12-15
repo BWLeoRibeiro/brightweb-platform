@@ -1,3 +1,4 @@
+import { checkSessions, checkSessionUpgrade } from "./session-checks.mjs";
 import { checkClientTasks } from "./client-task-checks.mjs";
 import { checkClientTaskMigrationPrerequisites } from "./client-task-prerequisite-checks.mjs";
 import { checkProfileIdentity, checkMembershipIdentity, checkProjectInheritance } from "./identity-checks.mjs";
@@ -77,7 +78,7 @@ try {
     17,
     "integration baseline must match production PostgreSQL 17",
   );
-  await db.query('CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;');
+  await db.query('CREATE ROLE authenticator; CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;');
   await initializeSupabaseSchema(db);
   // Load the real distributable module history, including new mirrored migrations.
   const migrations = [];
@@ -98,7 +99,11 @@ try {
     a.file.split("_")[0].localeCompare(b.file.split("_")[0]),
   )) {
     try {
-      await db.query(await readFile(path.join(folder, file), "utf8"));
+      const migration = await readFile(path.join(folder, file), "utf8");
+      if (file === "20261215113552_enforce_live_sessions.sql") {
+        await checkSessionUpgrade({ db, check, identity, migration });
+      }
+      await db.query(migration);
     } catch (error) {
       throw new Error(`Migration ${file}: ${error.message}`);
     }
@@ -339,6 +344,7 @@ try {
       assert.deepEqual(await state(f), { status: "pending", grants: 0 });
     },
   );
+  await checkSessions({ db, connect, check, identity, waitForLock });
   await runPolicyChecks(checkOrganizationPolicy, db);
   const crmFolder = path.join(
     root,

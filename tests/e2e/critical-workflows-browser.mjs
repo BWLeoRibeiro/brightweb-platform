@@ -194,3 +194,41 @@ export async function runInvitationBrowser({ appUrl, additionalOrigins = [], coo
     console.log("[consumer] Invitation passed: different-user denial, real auth callback acceptance, assigned role and idempotent retry (no external email)");
   } finally { await browser.close(); }
 }
+
+export async function runSessionRecoveryBrowser({ appUrl, user, backend }) {
+  const { chromium, expect } = await import("playwright/test");
+  const browser = await chromium.launch();
+  try {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    async function login() {
+      await page.locator('input[name="email"]').fill(user.email);
+      await page.locator('input[name="password"]').fill(user.password);
+      await page.getByRole("button", { name: "Iniciar Sessão", exact: true }).click();
+      await page.waitForURL(url => url.pathname === "/dashboard");
+      await page.waitForFunction(() => document.documentElement.dataset.brightwebRealtimeStatus === "SUBSCRIBED");
+    }
+    await page.goto(`${appUrl}/login`);
+    await login();
+    await backend.revokeBrowserSessions(user.id);
+    // Keep the browser's stale cookies intact while checking server-side access.
+    const response = await fetch(`${appUrl}/api/dashboard/projects`, {
+      headers: { cookie: (await context.cookies(appUrl)).map(c => `${c.name}=${c.value}`).join("; ") },
+      redirect: "manual",
+    });
+    assert.equal(response.status, 401, "a revoked session must be unauthorized, not a server error");
+    await page.goto(`${appUrl}/auth/post-login`);
+    // Auth can already have discarded the revoked cookie before the RPC runs.
+    await expect(page).toHaveURL(url => url.pathname === "/login" && [null, "session_reset"].includes(url.searchParams.get("error")));
+    await expect(page.locator('input[name="email"]')).toBeEditable();
+    await login();
+
+    const other = await context.newPage();
+    await other.goto(`${appUrl}/login?error=session_reset`);
+    await expect(page).toHaveURL(`${appUrl}/login`);
+    await expect(other.locator('input[name="email"]')).toBeVisible();
+    await login();
+  } finally {
+    await browser.close();
+  }
+}

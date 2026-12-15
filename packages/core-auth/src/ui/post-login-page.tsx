@@ -83,7 +83,12 @@ function PostLoginContent() {
         const requestedTarget = searchParams.get("next") ?? searchParams.get("redirectTo") ?? undefined;
         const target = resolveRequestedInternalPath(requestedTarget, access) ?? resolvePostLoginPath(access.role);
         router.replace(target);
-      } catch {
+      } catch (error) {
+        if (cancelled) return;
+        if (typeof error === "object" && error !== null && "code" in error && error.code === "PT401") {
+          router.replace("/login?error=session_reset");
+          return;
+        }
         router.replace("/login?error=auth_system");
       }
     }

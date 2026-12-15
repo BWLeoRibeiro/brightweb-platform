@@ -1,3 +1,5 @@
+import { checkRealtimeStorage } from './realtime-storage-sessions.mjs';
+import { checkSessionInvalidation } from './session-invalidation.mjs';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -71,6 +73,7 @@ export async function startConsumerBackend({ migrationsDirectory, appUrl }) {
     assert.match(config, /major_version = 17/, 'Consumer database must match production major version');
     await writeFile(configFile, config);
     await cp(migrationsDirectory, path.join(directory, 'supabase/migrations'), { recursive: true });
+    await cp(new URL('./storage-fixture.sql', import.meta.url), path.join(directory, 'supabase/migrations/99999_storage_fixture.sql'));
     started = true;
     await cli(['start', '--exclude', 'studio,postgres-meta,imgproxy,edge-runtime,logflare,vector,supavisor']);
     const status = JSON.parse(await cli(['status', '--output', 'json']));
@@ -98,6 +101,13 @@ export async function startConsumerBackend({ migrationsDirectory, appUrl }) {
     const [topic] = await request('/rest/v1/marketing_topics?on_conflict=slug', { method: 'POST', body: { slug: 'novidades', label: 'Novidades', is_active: true } });
     return {
       url, anonKey, serviceKey, publishableKey, secretKey, topicId: topic.id, mailSinkUrl,
+      checkRealtimeStorage: () => checkRealtimeStorage({ url, anonKey, serviceKey }),
+      checkSessionInvalidation: () => checkSessionInvalidation({ url, anonKey, request }),
+      async revokeBrowserSessions(id) {
+        for (const ban_duration of ['24h', 'none']) {
+          await request(`/auth/v1/admin/users/${id}`, { method: 'PUT', body: { ban_duration } });
+        }
+      },
       async sendMagicLink({ email }) {
         assert(email.endsWith('@example.invalid'), 'Only synthetic fixture identities are permitted');
         const response = await fetch(`${url}/auth/v1/otp`, {

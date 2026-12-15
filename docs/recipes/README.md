@@ -13,6 +13,7 @@ This section stays intentionally practical. Each page documents a real public wo
 - [Platform First Run](./platform-first-run.md): scaffold a platform app, configure its environment, and verify package mounts.
 - [Site First Customization](./site-first-customization.md): configure the thin site shell and mount package-owned UI.
 - [Add Modules After Scaffold](./add-modules-after-scaffold.md): add a module with `bw add`, with a manual fallback for older apps.
+- [Upgrade Session Security](./session-security-upgrade.md) covers project preflight, validation and recovery.
 - [Extend Thin Package Mounts](./replace-starter-surfaces.md): add package-owned surfaces without growing app-local feature code.
 
 ## How to use these recipes
