@@ -11,63 +11,143 @@ on:
 
 concurrency:
   group: release-main
-  cancel-in-progress: true
+  # Never interrupt an in-progress multi-package publication.
+  cancel-in-progress: false
 
-permissions:
-  contents: write
-  id-token: write
-  pull-requests: write
+permissions: {}
+
+env:
+  CI_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
 
 jobs:
-  release:
-    if: github.event.workflow_run.conclusion == 'success'
+  version:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.conclusion == 'success'
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: read
+    outputs:
+      publish: ${{ steps.gate.outputs.publish }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           # Full history so the development sync below can test ancestry.
           fetch-depth: 0
 
       - name: Verify successful CI commit is current main
-        env:
-          CI_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-          CI_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
-          CI_RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
         run: |
-          test "$CI_HEAD_BRANCH" = "main"
-          test "$CI_RUN_CONCLUSION" = "success"
           test "$(git rev-parse HEAD)" = "$CI_HEAD_SHA"
           git fetch --quiet origin main
           test "$(git rev-parse origin/main)" = "$CI_HEAD_SHA"
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 10.28.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           registry-url: "https://registry.npmjs.org"
-          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Create or update version PR
+        id: version
+        uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d # v1
+        with:
+          version: pnpm release:version
+          commit: "[CF-Pages-Skip] Version packages"
+          title: "Version packages"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Sync development with tested main
+        run: node scripts/sync-tested-development.mjs
+
+      # GitHub can implicitly create an unprotected environment when referenced.
+      # Require an existing reviewer rule before requesting the publishing job.
+      - name: Check publishing authorization
+        id: gate
+        if: steps.version.outputs.hasChangesets == 'false'
+        env:
+          APPROVED_SHA: ${{ vars.BW_NPM_PUBLISH_SHA }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$APPROVED_SHA" || "$APPROVED_SHA" != "$CI_HEAD_SHA" ]]; then
+            echo "Publishing is on hold for this commit." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/environments/npm-publish" |
+            jq -e 'any(.protection_rules[]; .type == "required_reviewers" and (.reviewers | length > 0))' >/dev/null
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: version
+    if: needs.version.outputs.publish == 'true'
+    environment: npm-publish
+    permissions:
+      # Changesets pushes version tags and creates GitHub releases.
+      contents: write
+      actions: read
+      id-token: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require recorded approval for this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" |
+            jq -e 'any(.[]; .state == "approved" and any(.environments[]; .name == "npm-publish"))' >/dev/null
+
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 10.28.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          registry-url: "https://registry.npmjs.org"
 
       - name: Verify npm for trusted publishing
         run: npm --version
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Recheck current tested main after approval
+        env:
+          APPROVED_SHA: ${{ vars.BW_NPM_PUBLISH_SHA }}
+        run: |
+          test "$APPROVED_SHA" = "$CI_HEAD_SHA"
+          test "$(git rev-parse HEAD)" = "$CI_HEAD_SHA"
+          test "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" = "$CI_HEAD_SHA"
+          git diff --exit-code HEAD --quiet
 
       - name: Create release PR or publish
         id: changesets
-        uses: changesets/action@v1
+        uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d # v1
         with:
-          version: pnpm release:version
           publish: pnpm release:publish
-          commit: "[CF-Pages-Skip] Version packages"
-          title: "Version packages"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -79,7 +159,6 @@ jobs:
         if: steps.changesets.outputs.published == 'true'
         env:
           PUBLISHED_PACKAGES: ${{ steps.changesets.outputs.publishedPackages }}
-          CI_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           node --input-type=module -e '
             import { readFileSync } from "node:fs";
@@ -93,7 +172,7 @@ jobs:
 
       - name: Upload publication record
         if: steps.changesets.outputs.published == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: brightweb-publication
           path: ${{ runner.temp }}/brightweb-publication/
@@ -103,8 +182,3 @@ jobs:
       - name: Published ${{ steps.record.outputs.release_id }}
         if: steps.changesets.outputs.published == 'true'
         run: echo "Release recorded for Operations"
-
-      - name: Sync development with tested main
-        env:
-          CI_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-        run: node scripts/sync-tested-development.mjs

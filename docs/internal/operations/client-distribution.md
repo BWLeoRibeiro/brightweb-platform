@@ -2,7 +2,7 @@
 
 After Changesets publishes a release to npm, enrolled client apps receive an upgrade pull request. The release goes to canary clients first, then to stable batches, and it stops at the first failure. Every client gets a reported status. Nothing merges, deploys or touches a database except through the client's own branch protection and deployment pipeline.
 
-**Status: implemented locally, not activated.** Everything below "Activation" is external setup that has not been done.
+**Public distribution is disabled.** The workflow requires a private repository, even for dry runs. Keep the public registry empty. Client inventory, retries, logs and deployment records belong in private infrastructure. The activation instructions describe a future private deployment only.
 
 ## Flow
 
@@ -55,12 +55,12 @@ If a release run was cancelled after publishing but before uploading its record,
 
 ## Activation (external setup, not done)
 
-### Platform repository
+### Private distribution repository
 
 1. Create a **dispatch GitHub App** with only *Actions: read & write* (no contents, PRs, secrets or metadata beyond the default). Install it on the client owner, limited to enrolled client repositories.
 2. Create the `client-distribution` environment with a deployment branch policy of **`main` only** (required reviewers recommended). Add `BW_DISPATCH_APP_PRIVATE_KEY` as an **environment** secret, never a repository secret, and `BW_DISPATCH_APP_ID` as a variable. The workflow refuses other refs, but the environment policy is what keeps the key away from branch workflows.
 3. Set `BW_DISTRIBUTION_ENABLED=true`. Leave `BW_DISTRIBUTION_MODE` unset first: runs then verify and plan without dispatching. Set it to `live` only after a dry-run looks right.
-4. Enroll clients in `distribution/clients.json` through a reviewed PR. All repositories share one `owner`. You need at least one enabled canary before any stable client. `pnpm check:distribution-registry` validates the file.
+4. Enroll clients only in the private registry through a reviewed PR. All repositories share one `owner`. You need at least one enabled canary before any stable client. `pnpm check:distribution-registry` validates the file.
 
 ```json
 {

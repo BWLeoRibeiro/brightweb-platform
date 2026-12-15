@@ -72,9 +72,9 @@ try {
   setup(); seed();
   sql(`CREATE POLICY "Admins can view profiles" ON public.profiles FOR SELECT TO authenticated USING (public.is_admin());`);
   sql(fix); verify();
-  assert.equal(sql(`SELECT count(*) FROM pg_policies WHERE schemaname='public' AND tablename='profiles' AND policyname='Admins can view profiles'`), "1", "existing BeGreen policy is replaced without duplication");
+  assert.equal(sql(`SELECT count(*) FROM pg_policies WHERE schemaname='public' AND tablename='profiles' AND policyname='Admins can view profiles'`), "1", "existing admin directory policy is replaced without duplication");
   assert.equal(sql(`SELECT count(*) FROM pg_policies WHERE schemaname='public' AND tablename='profiles' AND qual LIKE '%is_admin%'`), "1", "only one admin visibility policy remains");
-  console.log("PASS existing BeGreen policy: preserves access without duplicate policy");
+  console.log("PASS existing admin directory policy: preserves access without duplicate policy");
   setup(); sql(fix); seed(); verify();
   console.log("PASS clean installation: directory, search, counts, pagination, and denied access");
 } finally {

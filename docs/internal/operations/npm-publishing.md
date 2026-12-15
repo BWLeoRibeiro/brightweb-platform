@@ -7,8 +7,10 @@ This repository publishes public scoped packages under `@brightweblabs/*` and th
 1. Maintain npm ownership or publish access for the `@brightweblabs` packages and `create-bw-app`.
 2. Configure each package's trusted publisher for the GitHub owner `BWLeoRibeiro`, repository `brightweb-platform`, and workflow filename `release.yml`. Enter only the workflow filename in npm, not its full path.
 3. Keep the workflow on a GitHub-hosted runner with `id-token: write`. The existing release job uses npm trusted publishing with short-lived OIDC authentication; it does not require a long-lived `NPM_TOKEN` secret.
+4. Create the `npm-publish` environment, restrict deployments to protected `main`, and require reviewer approval. Disable administrative bypass and prevent self-review when a second maintainer is available. Bind each npm trusted publisher to this exact environment. Only the release job receives OIDC access.
+5. Protect the workflow files and publishing scripts with required review. Require the CI `required-verification` check, including the public-source scan and admin database tests. Enable repository secret scanning and push protection. Review outstanding alerts and historical artifacts privately.
 
-The workflow currently has no GitHub environment binding. A trusted-publisher environment restriction must match the workflow if one is introduced later. See [npm's trusted publishing documentation](https://docs.npmjs.com/trusted-publishers/) for account-side configuration.
+See [npm's trusted publishing documentation](https://docs.npmjs.com/trusted-publishers/) for account-side configuration.
 
 ## Release flow
 
@@ -21,9 +23,17 @@ pnpm changeset
 2. Open the feature PR, complete CI, and merge it into `main`.
 3. After successful main CI, GitHub Actions creates or updates the Changesets version PR.
 4. Review the version PR and merge it after its checks pass.
-5. CI verifies the versioned main commit. The release workflow checks that the successful CI commit is still current main before publishing changed packages to npm.
+5. Publication stays on hold by default. Review the final package set, CI receipt and packed contents. After explicit release authorization, set repository variable `BW_NPM_PUBLISH_SHA` to the full 40-character versioned main SHA and rerun the original push CI for that SHA. The successful push CI triggers Release Packages.
+6. Review the queued commit and approve the `npm-publish` deployment. The job checks approval history, the selected SHA and current main before publishing. To withdraw approval, cancel the pending run and clear the variable. Configuration values may already have been captured by a queued workflow.
+7. Clear the variable after use. Verify npm versions, provenance, tags and the publication record before any client rollout. A partial failure requires reconciling published versions before any retry. Ignore any generic manual publication suggestion in the generated Changesets PR.
 
 The automated version step runs `pnpm release:version`: Changesets updates versions and changelogs, then regenerates `brightweb-release.json` and the BrightWeb caret ranges in `packages/create-bw-app/src/constants.mjs`. This keeps the compatibility set and generated app dependency defaults aligned before CI validates them.
+
+## Public source checks
+
+Before pushing, review the entire diff for client names, domains, screenshots and operational notes. Files under internal documentation are public. Keep the empty registry template unchanged and store inventory elsewhere. From a clean checkout run `node scripts/check-public-source.mjs` and `bash scripts/scan-secrets.sh "$(git merge-base origin/main HEAD)"` on Linux x64 or Apple silicon. The scanner checks the Git index and incoming commits, including merge resolutions. Unstaged edits are outside that snapshot.
+
+CI suppresses finding details. Investigate failures privately using the pinned Gitleaks version with redaction enabled. For a credible disclosure, pause releases, revoke and replace the affected credential, review access logs and affected artifacts, and coordinate any history cleanup separately. Removing the current file alone leaves earlier commits accessible.
 
 ## Local release inspection
 

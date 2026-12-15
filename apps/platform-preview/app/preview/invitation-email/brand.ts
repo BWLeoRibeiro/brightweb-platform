@@ -1,7 +1,7 @@
 export const invitationEmailPreviewBrand = {
-  brandName: "BeGreen Consulting",
+  brandName: "Example Consulting",
   logoUrl: "/brand/logo-dark.svg",
-  portalUrl: "https://portal.begreen.com.pt",
+  portalUrl: "https://portal.example.com",
   palette: {
     canvas: "#fdf7eb",
     surface: "#ffffff",

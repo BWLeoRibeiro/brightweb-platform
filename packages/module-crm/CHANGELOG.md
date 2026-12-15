@@ -770,7 +770,7 @@
 
 ### Minor Changes
 
-- cc8cfaa: Share the MQ Consulting activity-feed presentation across packages, with
+- cc8cfaa: Share the activity-feed presentation across packages, with
   language parameterised so each app supplies its own dictionary (pt-PT shipped
   as the default):
 

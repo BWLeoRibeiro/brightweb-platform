@@ -116,7 +116,7 @@ Release flow:
 
 1. Add a changeset with the package change using `pnpm changeset`, then open a feature PR.
 2. Merge the feature PR after CI passes. Successful main CI triggers `.github/workflows/release.yml`, which creates or updates the automated version PR.
-3. Review and merge the version PR after its checks pass. The release workflow publishes only after CI succeeds for that versioned commit and confirms it is still current main.
+3. Review and merge the version PR after its checks pass. Publication stays on hold until the tested main SHA is selected with `BW_NPM_PUBLISH_SHA` and the `npm-publish` environment is approved.
 
 Changesets runs `pnpm release:version` inside the version PR workflow. This also synchronizes `brightweb-release.json` and the generated app dependency defaults.
 
@@ -125,7 +125,7 @@ Because the current packages publish TypeScript source, consuming Next.js apps s
 Publishing requires:
 
 1. npm ownership or publish access for the scoped packages and `create-bw-app`.
-2. A trusted publisher configured for each npm package, authorizing this GitHub repository and the `release.yml` workflow.
+2. A trusted publisher configured for each npm package, authorizing this GitHub repository and the `release.yml` workflow in the `npm-publish` environment.
 3. The existing workflow's `id-token: write` permission and GitHub-hosted runner for OIDC authentication. The normal release does not require an `NPM_TOKEN` secret.
 4. Passing CI and the Changesets version PR flow above.
 

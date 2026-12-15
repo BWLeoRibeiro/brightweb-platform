@@ -9,7 +9,7 @@ import {
 
 test("invitation email creates an accessible branded HTML and text pair", () => {
   const email = buildInvitationEmail({
-    brandName: "BeGreen Consulting",
+    brandName: "Example Consulting",
     logoUrl: "https://portal.example/brand/logo.png?variant=email&theme=dark",
     preheader: "Tem um convite novo.",
     eyebrow: "Convite para o portal",
@@ -26,9 +26,9 @@ test("invitation email creates an accessible branded HTML and text pair", () => 
   });
 
   assert.match(email.html, /role="presentation"/);
-  assert.match(email.html, /BeGreen Consulting/);
+  assert.match(email.html, /Example Consulting/);
   assert.match(email.html, /logo\.png\?variant=email&amp;theme=dark/);
-  assert.match(email.html, /alt="BeGreen Consulting"/);
+  assert.match(email.html, /alt="Example Consulting"/);
   assert.match(email.html, /Aceitar convite/);
   assert.match(email.html, /Verde &amp; Filhos &lt;Lda&gt;/);
   assert.match(email.html, /from=email&amp;safe=true/);
@@ -40,7 +40,7 @@ test("invitation email creates an accessible branded HTML and text pair", () => 
 
 test("transactional email can use non-invitation recipient wording", () => {
   const email = buildInvitationEmail({
-    brandName: "BeGreen Consulting",
+    brandName: "Example Consulting",
     preheader: "A sua conta foi atualizada.",
     eyebrow: "Aviso de segurança",
     title: "Alteração concluída",
@@ -57,14 +57,14 @@ test("transactional email can use non-invitation recipient wording", () => {
 });
 
 test("email brand name follows the configured sender display name", () => {
-  assert.equal(emailBrandNameFromSender("BeGreen Consulting <portal@begreen.com.pt>"), "BeGreen Consulting");
-  assert.equal(emailBrandNameFromSender("portal@begreen.com.pt"), "Portal");
-  assert.equal(emailBrandNameFromSender("portal@begreen.com.pt", "Área de cliente"), "Área de cliente");
+  assert.equal(emailBrandNameFromSender("Example Consulting <portal@example.com>"), "Example Consulting");
+  assert.equal(emailBrandNameFromSender("portal@example.com"), "Portal");
+  assert.equal(emailBrandNameFromSender("portal@example.com", "Área de cliente"), "Área de cliente");
 });
 
 test("transactional email supports security notices without an action", () => {
   const email = buildInvitationEmail({
-    brandName: "BeGreen Consulting",
+    brandName: "Example Consulting",
     preheader: "A sua conta foi atualizada.",
     eyebrow: "Aviso de segurança",
     title: "Alteração concluída",
@@ -84,7 +84,7 @@ test("transactional email applies a project palette and rejects unsafe colors", 
     EMAIL_BRAND_COLOR_BUTTON: "red;display:none",
   });
   const email = buildInvitationEmail({
-    brandName: "MQ Consulting",
+    brandName: "Example Consulting",
     preheader: "Tem um convite novo.",
     eyebrow: "Convite",
     title: "Bem-vindo",

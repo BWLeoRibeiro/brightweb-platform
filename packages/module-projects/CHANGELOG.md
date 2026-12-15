@@ -622,7 +622,7 @@
 
 ### Minor Changes
 
-- 10ae6b6: Close the scaffold gaps found while adopting the CLI for MQ Consulting.
+- 10ae6b6: Close the scaffold gaps found during CLI adoption.
 
   **theme** — the 14 `portal-*` typography utilities moved from
   `themes/mq-aliases.css` into `src/typography.css`. 21 source files across
@@ -775,7 +775,7 @@
 
 ### Minor Changes
 
-- cc8cfaa: Share the MQ Consulting activity-feed presentation across packages, with
+- cc8cfaa: Share the activity-feed presentation across packages, with
   language parameterised so each app supplies its own dictionary (pt-PT shipped
   as the default):
 
@@ -796,14 +796,14 @@ dict?)` with a `ProjectActivityDictionary` type and the default
   `ActivityMessage`.
 
 - 0423b3c: Add `listProjectActivity(supabase, projectId)`, a dedicated, lazy-loadable
-  project activity query adopted from the MQ Consulting portal. It merges
+  project activity query adopted from the reference portal. It merges
   payload-referenced and directly-attributed `app_activity_events`, dedupes and
   caps the feed at 50 rows, and resolves every referenced profile id (actor plus
   member ids in `member_*`/`project_members_synced` payloads) to display names in
   a single query — enriching the payload with `profile_name`/`*_profile_names`
   so consumers render people instead of raw ids. Pairs with `getProjectDashboard`
   no longer loading activity inline (see previous release).
-- c99a284: Adopt MQ Consulting portal improvements as the baseline:
+- c99a284: Adopt reference portal improvements as the baseline:
 
   - Use `count: "exact"` instead of `count: "planned"` for project portfolio
     stats and project list queries so totals are accurate rather than planner

@@ -35,6 +35,8 @@ const clientAccess = {
   role: "client",
 };
 
+const requestId = "018f47a2-4b6d-7a1c-9b11-8f90c6dc55a1";
+
 test("internal dashboard rejects the legacy client projection flag before reading data", async () => {
   await assert.rejects(
     () => getProjectDashboard({} as never, "project-1", { clientVisibleOnly: true }),
@@ -286,7 +288,7 @@ test("atomic creation service serializes the locked database contract", async ()
     },
   } as never;
   const result = await createProjectWithAccess(supabase, {
-    idempotencyKey: "018f47a2-4b6d-7a1c-9b11-8f90c6dc55a1",
+    idempotencyKey: requestId,
     project: {
       organizationId: "org-1",
       name: " Portal ",
@@ -438,7 +440,7 @@ test("atomic project creation preserves all four steps and idempotency", async (
     },
   } as never);
   const payload = {
-    idempotencyKey: "018f47a2-4b6d-7a1c-9b11-8f90c6dc55a1",
+    idempotencyKey: requestId,
     project: {
       organizationId: "org-1",
       name: "Portal",
@@ -526,7 +528,7 @@ test("atomic project creation rejects audiences outside participating organizati
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      idempotencyKey: "018f47a2-4b6d-7a1c-9b11-8f90c6dc55a1",
+      idempotencyKey: requestId,
       project: { organizationId: "org-1", name: "Portal" },
       participatingOrganizationIds: ["org-1"],
       members: [{ profileId: "staff-1", role: "owner" }],
@@ -550,7 +552,7 @@ test("project creation rejects additional organizations even when client access 
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      idempotencyKey: "018f47a2-4b6d-7a1c-9b11-8f90c6dc55a1",
+      idempotencyKey: requestId,
       project: { organizationId: "org-1", name: "Portal" },
       participatingOrganizationIds: ["org-1", "org-2"],
       members: [{ profileId: "staff-1", role: "owner" }],
@@ -575,7 +577,7 @@ test("atomic creation reports idempotency payload conflicts without creating a d
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      idempotencyKey: "018f47a2-4b6d-7a1c-9b11-8f90c6dc55a1",
+      idempotencyKey: requestId,
       project: { organizationId: "org-1", name: "Portal" },
       participatingOrganizationIds: ["org-1"],
       members: [{ profileId: "staff-1", role: "owner" }],

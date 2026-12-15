@@ -115,7 +115,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
@@ -151,7 +151,7 @@ jobs:
 
       - name: Setup Node.js
         if: steps.existing.outputs.url == ''
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
 
@@ -179,7 +179,7 @@ jobs:
 
       - name: Setup pnpm
         if: steps.manager.outputs.name == 'pnpm'
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: ${{ steps.manager.outputs.version }}
 
@@ -278,7 +278,7 @@ jobs:
 
       - name: Upload upgrade patch
         if: steps.result.outputs.status == 'upgraded'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: bw-upgrade
           path: ${{ runner.temp }}/bw-upgrade
@@ -309,7 +309,7 @@ jobs:
     steps:
       - name: Mint upgrader token
         id: token
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
         with:
           app-id: ${{ inputs.upgrader_app_id }}
           private-key: ${{ secrets.upgrader_private_key }}
@@ -321,13 +321,13 @@ jobs:
 
       - name: Checkout
         if: needs.prepare.outputs.status == 'upgraded'
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
       - name: Download upgrade patch
         if: needs.prepare.outputs.status == 'upgraded'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: bw-upgrade
           path: ${{ runner.temp }}/bw-upgrade

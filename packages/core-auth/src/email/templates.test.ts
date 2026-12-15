@@ -5,7 +5,7 @@ import { createAuthEmailTemplates } from "./templates";
 
 test("auth email templates cover every supported account flow", () => {
   const templates = createAuthEmailTemplates({
-    brandName: "BeGreen Consulting",
+    brandName: "Example Consulting",
     logoUrl: "https://portal.example/brand/logo-email.png",
     portalUrl: "https://portal.example",
     palette: { header: "#0a151a", accent: "#5bc5f2" },

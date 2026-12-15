@@ -1,7 +1,7 @@
 // Shared role-color vocabulary for user avatars across the portal.
 //
 // Buckets (see globals.css `--role-*` tokens):
-//   team    → BeGreen staff/admin (internal). Admins fold into team on avatars;
+//   team    → internal staff/admin. Admins fold into team on avatars;
 //             their distinct `admin` color is reserved for the admin panel badges.
 //   client  → people from a client organization (primary contact, org admin/member).
 //   manager → the highlighted project owner.

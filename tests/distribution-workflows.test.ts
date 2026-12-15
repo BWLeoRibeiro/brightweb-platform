@@ -30,13 +30,115 @@ function assertNoInterpolatedRunScripts(workflow: any, label: string) {
 
 test("release records a publication only when Changesets actually published", () => {
   const all = steps(release);
-  const changesets = all.find((step: any) => step.uses?.startsWith("changesets/action"));
+  const changesets = all.find((step: any) => step.with?.publish === "pnpm release:publish");
   assert.equal(changesets.id, "changesets");
   const record = all.filter((step: any) => /publication/i.test(step.name ?? ""));
   assert.equal(record.length, 2);
   for (const step of record) assert.equal(step.if, "steps.changesets.outputs.published == 'true'");
   assert.ok(all.indexOf(record[0]) > all.indexOf(changesets));
   assertNoInterpolatedRunScripts(release, "release");
+});
+
+test("only the approval-gated publishing job can mint OIDC tokens", () => {
+  const { version, release: publish } = release.jobs;
+  assert.deepEqual(release.permissions, {});
+  assert.equal(release.concurrency["cancel-in-progress"], false);
+  assert.match(version.if, /workflow_run\.event == 'push'/);
+  assert.match(version.if, /head_repository\.full_name == github\.repository/);
+  assert.match(version.if, /head_branch == 'main'/);
+  assert.match(version.if, /conclusion == 'success'/);
+  assert.equal(version.permissions["id-token"], undefined);
+  const pr = version.steps.find((step: any) => step.id === "version");
+  assert.equal(pr.with.version, "pnpm release:version");
+  assert.equal(pr.with.publish, undefined);
+  assert.equal(version.steps.find((step: any) => step.id === "gate").if, "steps.version.outputs.hasChangesets == 'false'");
+  assert.equal(publish.needs, "version");
+  assert.equal(publish.if, "needs.version.outputs.publish == 'true'");
+  assert.equal(publish.environment, "npm-publish");
+  assert.equal(publish.permissions["id-token"], "write");
+  assert.equal(publish.permissions["pull-requests"], undefined);
+});
+
+test("publication requires an exact SHA, protected environment, recorded approval and current main", async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "bw-approval-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const sha = "a".repeat(40);
+  const output = path.join(dir, "output");
+  const environment = { protection_rules: [{ type: "required_reviewers", reviewers: [{ type: "User" }] }] };
+  const reviewed = [{ state: "approved", environments: [{ name: "npm-publish" }] }];
+  const run = async (script: string, response: unknown, approved = sha, remote = sha) => {
+    await fs.writeFile(output, "");
+    const result = spawnSync("bash", ["-ec", `
+      gh() { printf '%s' "$RESPONSE"; }
+      git() {
+        case "$1" in
+          rev-parse) echo "$CI_HEAD_SHA" ;;
+          ls-remote) echo "$REMOTE" ;;
+          diff) return 0 ;;
+          *) return 1 ;;
+        esac
+      }
+      ${script}
+    `], {
+      cwd: dir,
+      env: {
+        PATH: process.env.PATH, CI_HEAD_SHA: sha, APPROVED_SHA: approved, REMOTE: remote,
+        GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: path.join(dir, "summary"),
+        RESPONSE: JSON.stringify(response), GITHUB_REPOSITORY: "example/platform", GITHUB_RUN_ID: "1",
+      },
+    });
+    return { status: result.status, output: (await fs.readFile(output, "utf8")).trim() };
+  };
+  const gate = release.jobs.version.steps.find((s: any) => s.id === "gate").run;
+  for (const approved of ["", "true", sha.slice(0, 7), "b".repeat(40)]) {
+    assert.deepEqual(await run(gate, environment, approved), { status: 0, output: "" });
+  }
+  for (const rules of [[], [{ type: "wait_timer" }], [{ type: "required_reviewers", reviewers: [] }]]) {
+    assert.deepEqual(await run(gate, { protection_rules: rules }), { status: 1, output: "" });
+  }
+  assert.deepEqual(await run(gate, environment), { status: 0, output: "publish=true" });
+  const publish = release.jobs.release.steps;
+  const approval = publish.find((s: any) => s.name.includes("recorded approval")).run;
+  for (const response of [[], [{ ...reviewed[0], state: "rejected" }], [{ state: "approved", environments: [{ name: "other" }] }]]) {
+    assert.notEqual((await run(approval, response)).status, 0);
+  }
+  assert.equal((await run(approval, reviewed)).status, 0);
+  const recheck = publish[publish.findIndex((s: any) => s.id === "changesets") - 1].run;
+  assert.notEqual((await run(recheck, null, sha, "b".repeat(40))).status, 0);
+  assert.notEqual((await run(recheck, null, "")).status, 0);
+  assert.equal((await run(recheck, null)).status, 0);
+});
+
+test("distribution ignores a version-only run and rejects a failed publishing job", async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "bw-release-jobs-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const output = path.join(dir, "output");
+  const repository = { full_name: "example/platform" };
+  const run = { path: ".github/workflows/release.yml", status: "completed", head_branch: "main", repository, head_repository: repository };
+  const resolve = distribute.jobs.distribute.steps.find((s: any) => s.id === "release");
+  for (const conclusion of ["skipped", "failure"]) {
+    await fs.writeFile(output, "");
+    const jobs = [{ name: "version", conclusion: "success" }, { name: "release", conclusion }];
+    const result = spawnSync("bash", ["-c", `
+      gh() {
+        case "$2" in
+          */runs/1) echo "$RUN" ;;
+          */runs/1/jobs*) echo "$JOBS" ;;
+          *) exit 2 ;;
+        esac
+      }
+      ${resolve.run}
+    `], {
+      cwd: dir,
+      env: {
+        PATH: process.env.PATH, TRIGGER_RUN_ID: "1", REPOSITORY: repository.full_name, RUNNER_TEMP: dir,
+        GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: path.join(dir, "summary"),
+        RUN: JSON.stringify(run), JOBS: JSON.stringify({ jobs }),
+      },
+    });
+    assert.equal(result.status, conclusion === "skipped" ? 0 : 1);
+    assert.equal((await fs.readFile(output, "utf8")).trim(), conclusion === "skipped" ? "published=false" : "");
+  }
 });
 
 test("distribution is inert by default and holds only read permissions plus a dispatch-only app token", () => {
@@ -46,6 +148,7 @@ test("distribution is inert by default and holds only read permissions plus a di
   assert.equal(distribute.on.workflow_dispatch.inputs.dry_run.default, true);
   assert.equal(distribute.concurrency["cancel-in-progress"], false);
   const job = distribute.jobs.distribute;
+  assert.match(job.if, /github\.event\.repository\.private == true &&/);
   assert.match(job.if, /vars\.BW_DISTRIBUTION_ENABLED == 'true'/);
   assert.match(job.if, /workflow_run\.conclusion == 'success'/);
   assert.match(job.if, /head_repository\.full_name == github\.repository/);

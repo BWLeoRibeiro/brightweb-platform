@@ -57,6 +57,6 @@ test("client-defined publication categories supply labels, medium counts and vis
   assert.ok(html.includes("Annual report"));
   assert.ok(html.includes("0 nas redes · 1 no website"));
   assert.ok(html.includes('data-tone="info"'));
-  assert.ok(!html.includes("BeGreen"));
+  assert.ok(!html.includes("Example Consulting"));
   assert.ok(!html.includes("Insight"));
 });
