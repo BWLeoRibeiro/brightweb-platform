@@ -1,6 +1,6 @@
 # Copy to a client repository as .github/workflows/bw-upgrade.yml.
 # Replace <PLATFORM_SHA> with a reviewed full commit SHA of
-# BWLeoRibeiro/brightweb-platform (never a branch or tag).
+# BrightWeb-HQ/brightweb-platform (never a branch or tag).
 # Repository variable BW_UPGRADER_APP_ID and secret BW_UPGRADER_APP_PRIVATE_KEY
 # belong to this client repository's upgrader GitHub App.
 # Pin the approved publication.json SHA-256 in BW_APPROVED_PUBLICATION_SHA256.
@@ -44,7 +44,7 @@ concurrency:
 
 jobs:
   upgrade:
-    uses: BWLeoRibeiro/brightweb-platform/.github/workflows/client-upgrade.yml@<PLATFORM_SHA>
+    uses: BrightWeb-HQ/brightweb-platform/.github/workflows/client-upgrade.yml@<PLATFORM_SHA>
     with:
       distribution_id: ${{ inputs.distribution_id }}
       release_set: ${{ inputs.release_set }}

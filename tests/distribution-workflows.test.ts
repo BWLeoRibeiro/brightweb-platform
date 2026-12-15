@@ -103,6 +103,9 @@ test("release workflow disables package-manager caching and scopes the optional 
 });
 
 test("both write jobs require the same publisher before any steps can run", () => {
+  assert.equal(publisher.repository, "BrightWeb-HQ/brightweb-platform");
+  assert.equal(publisher.repositoryId, 1178055363);
+  assert.equal(publisher.ownerId, 369370691);
   const identity = [
     `github.repository == '${publisher.repository}'`,
     `github.repository_id == '${publisher.repositoryId}'`,
@@ -111,8 +114,63 @@ test("both write jobs require the same publisher before any steps can run", () =
   for (const job of [release.jobs.version, release.jobs.release]) {
     assert.deepEqual(job.if.split(" && ").slice(0, 3), identity);
     assert.ok(!job.if.includes("||"));
+    assert.doesNotMatch(job.if, /BWLeoRibeiro|187354407/);
   }
   assert.ok(release.jobs.version.if.includes(`github.event.workflow_run.workflow_id == ${publisher.ciWorkflowId}`));
+
+  const evalGuard = (expr: string, ctx: Record<string, string | number>) => {
+    const resolve = (token: string) => {
+      if (token.startsWith("'") && token.endsWith("'")) return token.slice(1, -1);
+      if (/^\d+$/.test(token)) return Number(token);
+      assert.ok(Object.hasOwn(ctx, token), `unexpected guard token: ${token}`);
+      return ctx[token];
+    };
+    return expr.split(/\s+&&\s+/).every((clause) => {
+      const [lhs, rhs] = clause.trim().split(/\s+==\s+/);
+      assert.ok(lhs && rhs, `expected equality clause, got: ${clause}`);
+      return resolve(lhs) === resolve(rhs);
+    });
+  };
+
+  const baseCtx = {
+    "github.repository": "BrightWeb-HQ/brightweb-platform",
+    "github.repository_id": "1178055363",
+    "github.repository_owner_id": "369370691",
+    "github.ref": "refs/heads/main",
+    "github.event.workflow_run.workflow_id": 244460738,
+    "github.event.workflow_run.event": "push",
+    "github.event.workflow_run.head_repository.full_name": "BrightWeb-HQ/brightweb-platform",
+    "github.event.workflow_run.head_branch": "main",
+    "github.event.workflow_run.conclusion": "success",
+    "needs.version.outputs.publish": "true",
+  };
+  for (const [name, job] of [["version", release.jobs.version], ["release", release.jobs.release]] as const) {
+    assert.equal(evalGuard(job.if, baseCtx), true, `${name} guard must accept post-transfer identity`);
+    assert.equal(
+      evalGuard(job.if, {
+        ...baseCtx,
+        "github.repository": "BWLeoRibeiro/brightweb-platform",
+        "github.event.workflow_run.head_repository.full_name": "BWLeoRibeiro/brightweb-platform",
+      }),
+      false,
+      `${name} guard must reject old owner slug`,
+    );
+    assert.equal(
+      evalGuard(job.if, { ...baseCtx, "github.repository_owner_id": "187354407" }),
+      false,
+      `${name} guard must reject old numeric owner ID`,
+    );
+    assert.equal(
+      evalGuard(job.if, {
+        ...baseCtx,
+        "github.repository": "BWLeoRibeiro/brightweb-platform",
+        "github.event.workflow_run.head_repository.full_name": "BWLeoRibeiro/brightweb-platform",
+        "github.repository_owner_id": "187354407",
+      }),
+      false,
+      `${name} guard must reject combined old slug and numeric owner ID`,
+    );
+  }
 });
 
 test("npm metadata, reusable workflow and pinned verifier agree on the publisher", async () => {
@@ -123,11 +181,14 @@ test("npm metadata, reusable workflow and pinned verifier agree on the publisher
     assert.equal(manifest.repository.url, `git+https://github.com/${publisher.repository}.git`);
   }
   assert.equal(caller.jobs.upgrade.uses, `${publisher.repository}/.github/workflows/client-upgrade.yml@<PLATFORM_SHA>`);
+  const callerSource = await fs.readFile(path.join(REPO_ROOT, "distribution/client-caller.yml"), "utf8");
+  assert.doesNotMatch(callerSource, /BWLeoRibeiro/);
   const verify = client.jobs.prepare.steps.find((s: any) => s.name === "Verify approved publisher and package bytes");
   const source = await fs.readFile(path.join(REPO_ROOT, "scripts/publication.mjs"));
   const digest = createHash("sha256").update(source).digest("hex");
   assert.ok(verify.run.includes(`https://raw.githubusercontent.com/${publisher.repository}/$sha/scripts/publication.mjs`));
   assert.ok(verify.run.includes(`${digest}  publication.mjs`));
+  assert.doesNotMatch(verify.run, /BWLeoRibeiro|680bc39a895ad71ec2d3feaf99719c5bdb05a150c1f50b44c2ce44db43b41245/);
 });
 
 test("publication requires an exact SHA, protected environment, recorded approval and current main", async (t) => {
@@ -137,7 +198,14 @@ test("publication requires an exact SHA, protected environment, recorded approva
   const output = path.join(dir, "output");
   const environment = { protection_rules: [{ type: "required_reviewers", reviewers: [{ type: "User" }] }] };
   const reviewed = [{ state: "approved", environments: [{ name: "npm-publish" }] }];
-  const run = async (script: string, response: unknown, approved = sha, remote = sha, owner = "187354407") => {
+  const run = async (
+    script: string,
+    response: unknown,
+    approved = sha,
+    remote = sha,
+    owner = "369370691",
+    repository = "BrightWeb-HQ/brightweb-platform",
+  ) => {
     await fs.writeFile(output, "");
     const result = spawnSync("bash", ["-ec", `
       gh() { printf '%s' "$RESPONSE"; }
@@ -155,7 +223,7 @@ test("publication requires an exact SHA, protected environment, recorded approva
       env: {
         PATH: process.env.PATH, CI_HEAD_SHA: sha, GITHUB_SHA: sha, GITHUB_REPOSITORY_ID: "1178055363", APPROVED_SHA: approved, REMOTE: remote,
         GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: path.join(dir, "summary"),
-        RESPONSE: JSON.stringify(response), GITHUB_REPOSITORY: "BWLeoRibeiro/brightweb-platform", GITHUB_REPOSITORY_OWNER_ID: owner, GITHUB_RUN_ID: "1",
+        RESPONSE: JSON.stringify(response), GITHUB_REPOSITORY: repository, GITHUB_REPOSITORY_OWNER_ID: owner, GITHUB_RUN_ID: "1",
       },
     });
     return { status: result.status, output: (await fs.readFile(output, "utf8")).trim() };
@@ -178,6 +246,9 @@ test("publication requires an exact SHA, protected environment, recorded approva
   assert.notEqual((await run(recheck, null, sha, "b".repeat(40))).status, 0);
   assert.notEqual((await run(recheck, null, "")).status, 0);
   assert.notEqual((await run(recheck, null, sha, sha, "42")).status, 0);
+  assert.notEqual((await run(recheck, null, sha, sha, "187354407")).status, 0, "old numeric owner must be rejected");
+  assert.notEqual((await run(recheck, null, sha, sha, "369370691", "BWLeoRibeiro/brightweb-platform")).status, 0, "old owner slug must be rejected");
+  assert.notEqual((await run(recheck, null, sha, sha, "187354407", "BWLeoRibeiro/brightweb-platform")).status, 0, "old slug and numeric owner must be rejected");
   assert.equal((await run(recheck, null)).status, 0);
 });
 
@@ -412,10 +483,35 @@ test("client verifier is hash-pinned and rejects missing approval before retriev
   const step = client.jobs.prepare.steps.find((s: any) => /Verify approved publisher/.test(s.name));
   assert.equal(step.env.BW_APPROVED_PUBLICATION_SHA256, "${{ vars.BW_APPROVED_PUBLICATION_SHA256 }}");
   const record = JSON.stringify({ commit: "a".repeat(40) });
-  for (const approval of ["", "b".repeat(64), createHash("sha256").update(record).digest("hex")]) {
+  const approved = createHash("sha256").update(record).digest("hex");
+  for (const approval of ["", "b".repeat(64), approved]) {
     const result = spawnSync("bash", ["-c", `curl() { echo fetched; echo 'throw Error()' > publication.mjs; }\n${step.run}`],
       { cwd: dir, encoding: "utf8", env: { PATH: process.env.PATH, PUBLICATION: record, BW_APPROVED_PUBLICATION_SHA256: approval } });
     assert.notEqual(result.status, 0);
     assert.equal(result.stdout.includes("fetched"), approval !== "" && approval !== "b".repeat(64), result.stderr);
   }
+  const currentVerifier = await fs.readFile(path.join(REPO_ROOT, "scripts/publication.mjs"), "utf8");
+  const legacyVerifier = path.join(dir, "legacy-publication.mjs");
+  await fs.writeFile(
+    legacyVerifier,
+    currentVerifier
+      .replace("BrightWeb-HQ/brightweb-platform", "BWLeoRibeiro/brightweb-platform")
+      .replace("369370691", "187354407"),
+  );
+  const legacyResult = spawnSync(
+    "bash",
+    ["-c", `curl() { cp "$LEGACY_VERIFIER" publication.mjs; }\n${step.run}`],
+    {
+      cwd: dir,
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH,
+        PUBLICATION: record,
+        BW_APPROVED_PUBLICATION_SHA256: approved,
+        LEGACY_VERIFIER: legacyVerifier,
+      },
+    },
+  );
+  assert.notEqual(legacyResult.status, 0, "pinned hash must reject the pre-transfer verifier bytes");
+  assert.match(legacyResult.stdout + legacyResult.stderr, /publication\.mjs: FAILED/);
 });

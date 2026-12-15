@@ -133,8 +133,8 @@ jobs:
           echo "$BW_APPROVED_PUBLICATION_SHA256  publication.json" | shasum -a 256 -c -
           sha="$(jq -er .commit publication.json)"
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
-          curl --fail --silent --show-error --max-time 30 "https://raw.githubusercontent.com/BWLeoRibeiro/brightweb-platform/$sha/scripts/publication.mjs" -o publication.mjs
-          echo "680bc39a895ad71ec2d3feaf99719c5bdb05a150c1f50b44c2ce44db43b41245  publication.mjs" | shasum -a 256 -c -
+          curl --fail --silent --show-error --max-time 30 "https://raw.githubusercontent.com/BrightWeb-HQ/brightweb-platform/$sha/scripts/publication.mjs" -o publication.mjs
+          echo "a5c01c92d2aade24d7d67db9320632fa2adc6d975290baacd783c6108c766e00  publication.mjs" | shasum -a 256 -c -
           node --input-type=module <<'JS'
           import { readFile, mkdir, writeFile } from "node:fs/promises";
           import { verifyPublicationRecord } from "./publication.mjs";
