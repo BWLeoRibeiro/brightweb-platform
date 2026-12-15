@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 
 // Keep expected failures local to the journey which deliberately triggers them.
+/**
+ * @param {any} page
+ * @param {{ appUrl: string; additionalOrigins?: string[]; expectedResponse?: (response: any) => boolean }} options
+ */
 export function observeBrowserErrors(page, { appUrl, additionalOrigins = [], expectedResponse = () => false }) {
   const errors = [];
   const diagnostic = message => String(message)

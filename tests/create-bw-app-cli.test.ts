@@ -648,8 +648,8 @@ test("CRM, Projects, and Admin scaffold organization and invitation mounts", asy
 });
 
 test("full-modules scaffold mounts shell, auth, account, dashboard, projects, admin, CRM, and marketing", async (t) => {
-  const enabledModules = ["crm", "projects", "admin", "marketing"];
-  const { root, targetDir } = await scaffold(enabledModules);
+  const enabledModules = ["crm", "projects", "admin", "marketing"] as const;
+  const { root, targetDir } = await scaffold([...enabledModules]);
   t.after(() => fs.rm(root, { recursive: true, force: true }));
 
   for (const relativePath of PLATFORM_STARTER_FILES) {
@@ -797,7 +797,7 @@ test("bw add projects resolves orgs, writes overlays, migrations, and manifest s
   );
   const doctor = await doctorBrightwebApp({ targetDir }, { workspaceRoot: REPO_ROOT });
   assert.equal(doctor.ok, true);
-  assert.equal(doctor.checks.find((entry: { id: string }) => entry.id === "scaffold")?.status, "PASS");
+  assert.equal(doctorChecks(doctor).find((entry) => entry.id === "scaffold")?.status, "PASS");
 });
 
 test("projects profile route is tracked for fresh apps and restored for existing apps", async (t) => {
@@ -968,10 +968,10 @@ test("bw upgrade stops at a safe enforcement boundary and requires explicit dest
   );
 
   assert.deepEqual(
-    firstPhase.migrationPlan.writes.map((entry) => entry.originalFileName),
+    firstPhase.migrationPlan.writes.map((entry: { originalFileName: string }) => entry.originalFileName),
     [foundationMigration, expandMigration, memberSyncMigration, enforcementMigration, clientOrganizationsMigration, metaPreviewMigration],
   );
-  assert.deepEqual(firstPhase.migrationPlan.deferred.map((entry) => entry.fileName), [
+  assert.deepEqual(firstPhase.migrationPlan.deferred.map((entry: { fileName: string }) => entry.fileName), [
     identityCleanupMigration,
     nextStepsCleanupMigration,
     memberRolesMigration,
@@ -983,8 +983,8 @@ test("bw upgrade stops at a safe enforcement boundary and requires explicit dest
     tasksDashboardMigration,
     taskPolicyMigration,
   ]);
-  assert.ok(firstPhase.plan.packageUpdates.some((entry) => entry.packageName === "@brightweblabs/module-projects"));
-  assert.ok(firstPhase.plan.fileWrites.some((entry) => entry.relativePath === setupRoute));
+  assert.ok(firstPhase.plan.packageUpdates.some((entry: { packageName: string }) => entry.packageName === "@brightweblabs/module-projects"));
+  assert.ok(firstPhase.plan.fileWrites.some((entry: { relativePath: string }) => entry.relativePath === setupRoute));
   await fs.access(path.join(targetDir, setupRoute));
 
   let upgradedManifest = await readJson(manifestPath);
@@ -996,7 +996,7 @@ test("bw upgrade stops at a safe enforcement boundary and requires explicit dest
     { workspaceRoot: REPO_ROOT, fetchImpl: mockNpmFetch },
   );
   assert.equal(safeDefault.migrationPlan.writes.length, 0);
-  assert.deepEqual(safeDefault.migrationPlan.deferred.map((entry) => entry.fileName), [
+  assert.deepEqual(safeDefault.migrationPlan.deferred.map((entry: { fileName: string }) => entry.fileName), [
     identityCleanupMigration,
     nextStepsCleanupMigration,
     memberRolesMigration,
@@ -1009,8 +1009,8 @@ test("bw upgrade stops at a safe enforcement boundary and requires explicit dest
     taskPolicyMigration,
   ]);
   const boundedDoctor = await doctorBrightwebApp({ targetDir }, { workspaceRoot: REPO_ROOT });
-  assert.equal(boundedDoctor.checks.find((entry: { id: string }) => entry.id === "migration-provenance-projects")?.status, "PASS");
-  assert.match(boundedDoctor.checks.find((entry: { id: string }) => entry.id === "migration-deferred-projects")?.message ?? "", /10 later package migrations/);
+  assert.equal(doctorChecks(boundedDoctor).find((entry) => entry.id === "migration-provenance-projects")?.status, "PASS");
+  assert.match(doctorChecks(boundedDoctor).find((entry) => entry.id === "migration-deferred-projects")?.message ?? "", /10 later package migrations/);
 
   const cleanupPhase = await upgradeBrightwebApp(
     "projects",
@@ -1018,7 +1018,7 @@ test("bw upgrade stops at a safe enforcement boundary and requires explicit dest
     { workspaceRoot: REPO_ROOT, fetchImpl: mockNpmFetch },
   );
   assert.deepEqual(
-    cleanupPhase.migrationPlan.writes.map((entry) => entry.originalFileName),
+    cleanupPhase.migrationPlan.writes.map((entry: { originalFileName: string }) => entry.originalFileName),
     [identityCleanupMigration, nextStepsCleanupMigration, memberRolesMigration, projectPermissionsMigration, relationshipMigration, clientTaskMigration, optionalResponseMigration, deleteClientTasksMigration, tasksDashboardMigration, taskPolicyMigration],
   );
   upgradedManifest = await readJson(manifestPath);
@@ -1092,7 +1092,7 @@ test("bw upgrade removes only explicitly retired clean project mounts", async (t
 
   const result = await upgradeBrightwebApp("projects", { targetDir, refreshStarters: true }, { workspaceRoot: REPO_ROOT, fetchImpl: mockNpmFetch });
 
-  assert.deepEqual(result.plan.fileDeletes.map((entry) => entry.relativePath).sort(), retired.sort());
+  assert.deepEqual(result.plan.fileDeletes.map((entry: { relativePath: string }) => entry.relativePath).sort(), retired.sort());
   for (const relativePath of retired) await assert.rejects(fs.access(path.join(targetDir, relativePath)));
   assert.ok(await fs.readFile(path.join(targetDir, "app", "(shell)", "account", "perfil", "page.tsx"), "utf8"));
 });
@@ -1168,7 +1168,7 @@ for (const scope of [undefined, "core"]) test(`${scope ?? "full"} bw upgrade inc
   }
 
   const result = await upgradeBrightwebApp(scope, { targetDir }, { workspaceRoot: REPO_ROOT, fetchImpl: mockNpmFetch });
-  assert.ok(result.migrationPlan.writes.some((entry) => entry.moduleKey === "core"));
+  assert.ok(result.migrationPlan.writes.some((entry: { moduleKey: string }) => entry.moduleKey === "core"));
   const updated = await readJson(manifestPath);
   assert.equal(updated.migrationCursor.core, "20261215120340_activity_staff_policy_initplan.sql");
 });
@@ -1186,13 +1186,19 @@ test("bw upgrade never refreshes an owned scaffold file", async (t) => {
   assert.match(await fs.readFile(starterPath, "utf8"), /owned after acknowledgement/);
 });
 
+type DoctorCheck = { id: string; status: string; message?: string };
+function doctorChecks(result: Awaited<ReturnType<typeof doctorBrightwebApp>>): DoctorCheck[] {
+  assert.ok("checks" in result, "expected doctor checks result");
+  return result.checks as DoctorCheck[];
+}
+
 async function expectDoctorFault(seed: (targetDir: string) => Promise<void>, checkId: string) {
   const { root, targetDir } = await scaffold(["crm"]);
   try {
     await seed(targetDir);
     const result = await doctorBrightwebApp({ targetDir }, { workspaceRoot: REPO_ROOT });
     assert.equal(result.ok, false);
-    assert.equal(result.checks.find((entry: { id: string }) => entry.id === checkId)?.status, "FAIL");
+    assert.equal(doctorChecks(result).find((entry) => entry.id === checkId)?.status, "FAIL");
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 }
 
@@ -1201,8 +1207,8 @@ test("bw doctor passes a fresh scaffold", async (t) => {
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const result = await doctorBrightwebApp({ targetDir }, { workspaceRoot: REPO_ROOT });
   assert.equal(result.ok, true);
-  assert.equal(result.checks.find((entry: { id: string }) => entry.id === "runtime-singletons")?.status, "PASS");
-  assert.equal(result.checks.find((entry: { id: string }) => entry.id === "migration-provenance-crm")?.status, "PASS");
+  assert.equal(doctorChecks(result).find((entry) => entry.id === "runtime-singletons")?.status, "PASS");
+  assert.equal(doctorChecks(result).find((entry) => entry.id === "migration-provenance-crm")?.status, "PASS");
 });
 
 test("bw doctor reads exact scoped-package integrity from a pnpm lockfile", () => {
@@ -1248,7 +1254,7 @@ test("bw doctor rejects a generated migration whose content no longer matches th
 
   const result = await doctorBrightwebApp({ targetDir }, { workspaceRoot: REPO_ROOT });
   assert.equal(result.ok, false);
-  const check = result.checks.find((entry: { id: string }) => entry.id === "migration-provenance-crm");
+  const check = doctorChecks(result).find((entry) => entry.id === "migration-provenance-crm");
   assert.equal(check?.status, "FAIL");
   assert.match(check?.message ?? "", /sha256/);
 
@@ -1267,7 +1273,7 @@ test("bw doctor rejects an unrecorded non-destructive migration deferral", async
   await writeJson(manifestPath, manifest);
   const result = await doctorBrightwebApp({ targetDir }, { workspaceRoot: REPO_ROOT });
   assert.equal(result.ok, false);
-  const check = result.checks.find((entry: { id: string }) => entry.id === "migration-provenance-crm");
+  const check = doctorChecks(result).find((entry) => entry.id === "migration-provenance-crm");
   assert.equal(check?.status, "FAIL");
   assert.match(check?.message ?? "", /cursor .* is stale/);
 });
@@ -1304,10 +1310,10 @@ test("bw doctor warns when x-vercel-id reports a deployed function outside the m
 
   assert.equal(result.ok, true);
   assert.equal(
-    result.checks.find((entry: { id: string }) => entry.id === "function-region-config")?.status,
+    doctorChecks(result).find((entry) => entry.id === "function-region-config")?.status,
     "PASS",
   );
-  const deployed = result.checks.find((entry: { id: string }) => entry.id === "function-region-deployed");
+  const deployed = doctorChecks(result).find((entry) => entry.id === "function-region-deployed");
   assert.equal(deployed?.status, "WARN");
   assert.match(deployed?.message || "", /iad1 does not match cdg1 for Supabase eu-west-3/);
 });
@@ -1329,9 +1335,9 @@ test("bw doctor fails when the app store resolves duplicate runtimes", async (t)
   }
   const result = await doctorBrightwebApp({ targetDir }, { workspaceRoot: REPO_ROOT });
   assert.equal(result.ok, false);
-  assert.equal(result.checks.find((entry: { id: string }) => entry.id === "runtime-singletons")?.status, "FAIL");
+  assert.equal(doctorChecks(result).find((entry) => entry.id === "runtime-singletons")?.status, "FAIL");
   assert.match(
-    result.checks.find((entry: { id: string }) => entry.id === "runtime-singletons")?.message || "",
+    doctorChecks(result).find((entry) => entry.id === "runtime-singletons")?.message || "",
     /react: 19\.0\.0, 19\.2\.4/,
   );
 });
@@ -1362,7 +1368,7 @@ test("bw doctor warns on undecided scaffold drift and fails it only in strict mo
   await fs.appendFile(path.join(targetDir, "app", "(shell)", "crm", "page.tsx"), "\n// drift\n");
   const advisory = await doctorBrightwebApp({ targetDir }, { workspaceRoot: REPO_ROOT });
   assert.equal(advisory.ok, true);
-  assert.equal(advisory.checks.find((entry: { id: string }) => entry.id === "scaffold")?.status, "WARN");
+  assert.equal(doctorChecks(advisory).find((entry) => entry.id === "scaffold")?.status, "WARN");
   const strict = await doctorBrightwebApp({ targetDir, strict: true }, { workspaceRoot: REPO_ROOT });
   assert.equal(strict.ok, false);
 });
@@ -1385,16 +1391,16 @@ test("bw doctor flags preserved owned files against a newer template and clears 
   };
   await writeJson(manifestPath, manifest);
   const before = await doctorBrightwebApp({ targetDir }, { workspaceRoot: REPO_ROOT });
-  const warning = before.checks.find((entry: { id: string }) => entry.id === "scaffold-owned-template-updates");
+  const warning = doctorChecks(before).find((entry) => entry.id === "scaffold-owned-template-updates");
   assert.equal(warning?.status, "WARN");
-  assert.ok(warning?.message.includes(relativePath));
+  assert.ok(warning?.message?.includes(relativePath));
   assert.match(warning?.message || "", /NOT VERIFIED.*bw diff/);
-  assert.equal(before.checks.find((entry: { id: string }) => entry.id === "scaffold")?.status, "WARN");
+  assert.equal(doctorChecks(before).find((entry) => entry.id === "scaffold")?.status, "WARN");
 
   // Exact reconciliation needs no bookkeeping to clear the compatibility warning.
   await fs.writeFile(appPath, canonicalContent);
   const exact = await doctorBrightwebApp({ targetDir }, { workspaceRoot: REPO_ROOT });
-  assert.equal(exact.checks.some((entry: { id: string }) => entry.id === "scaffold-owned-template-updates"), false);
+  assert.equal(doctorChecks(exact).some((entry) => entry.id === "scaffold-owned-template-updates"), false);
 
   // Reviewed customizations can retain ownership with the current template baseline.
   await fs.appendFile(appPath, "\n// reviewed app customization\n");
@@ -1402,7 +1408,7 @@ test("bw doctor flags preserved owned files against a newer template and clears 
   await scaffoldBrightwebApp("manage", [relativePath], { targetDir }, { workspaceRoot: REPO_ROOT });
   await scaffoldBrightwebApp("own", [relativePath], { targetDir }, { workspaceRoot: REPO_ROOT });
   const reviewed = await doctorBrightwebApp({ targetDir }, { workspaceRoot: REPO_ROOT });
-  assert.equal(reviewed.checks.some((entry: { id: string }) => entry.id === "scaffold-owned-template-updates"), false);
+  assert.equal(doctorChecks(reviewed).some((entry) => entry.id === "scaffold-owned-template-updates"), false);
   assert.equal(await fs.readFile(appPath, "utf8"), reviewedContent);
 });
 
@@ -1410,8 +1416,8 @@ test("bw doctor explicitly distinguishes local migration checks from live permis
   const { root, targetDir } = await scaffold(["crm"]);
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const result = await doctorBrightwebApp({ targetDir }, { workspaceRoot: REPO_ROOT });
-  assert.equal(result.checks.find((entry: { id: string }) => entry.id === "migrations")?.status, "PASS");
-  const databaseCheck = result.checks.find((entry: { id: string }) => entry.id === "db-objects");
+  assert.equal(doctorChecks(result).find((entry) => entry.id === "migrations")?.status, "PASS");
+  const databaseCheck = doctorChecks(result).find((entry) => entry.id === "db-objects");
   assert.equal(databaseCheck?.status, "WARN");
   assert.match(databaseCheck?.message || "", /NOT VERIFIED: live database objects, applied migrations, and authenticated row-level permissions/);
   assert.match(databaseCheck?.message || "", /does not establish deployed behavior/);
@@ -1429,25 +1435,25 @@ test("bw scaffold own and skip acknowledge divergence, while reality mismatches 
   await fs.rm(skippedPath);
 
   const before = await doctorBrightwebApp({ targetDir }, { workspaceRoot: REPO_ROOT });
-  assert.equal(before.checks.find((entry: { id: string }) => entry.id === "scaffold")?.status, "WARN");
+  assert.equal(doctorChecks(before).find((entry) => entry.id === "scaffold")?.status, "WARN");
   await scaffoldBrightwebApp("own", [ownedRelativePath], { targetDir }, { workspaceRoot: REPO_ROOT });
   await scaffoldBrightwebApp("skip", [skippedRelativePath], { targetDir }, { workspaceRoot: REPO_ROOT });
   const acknowledged = await doctorBrightwebApp({ targetDir }, { workspaceRoot: REPO_ROOT });
   assert.equal(acknowledged.ok, true);
-  assert.equal(acknowledged.checks.find((entry: { id: string }) => entry.id === "scaffold")?.status, "PASS");
-  assert.equal(acknowledged.checks.find((entry: { id: string }) => entry.id === "scaffold-owned")?.status, "INFO");
-  assert.equal(acknowledged.checks.find((entry: { id: string }) => entry.id === "scaffold-skipped")?.status, "INFO");
-  assert.match(acknowledged.checks.find((entry: { id: string }) => entry.id === "scaffold")?.message || "", /1 owned, 1 skipped/);
+  assert.equal(doctorChecks(acknowledged).find((entry) => entry.id === "scaffold")?.status, "PASS");
+  assert.equal(doctorChecks(acknowledged).find((entry) => entry.id === "scaffold-owned")?.status, "INFO");
+  assert.equal(doctorChecks(acknowledged).find((entry) => entry.id === "scaffold-skipped")?.status, "INFO");
+  assert.match(doctorChecks(acknowledged).find((entry) => entry.id === "scaffold")?.message || "", /1 owned, 1 skipped/);
 
   await fs.rm(ownedPath);
   const missingOwned = await doctorBrightwebApp({ targetDir }, { workspaceRoot: REPO_ROOT });
   assert.equal(missingOwned.ok, false);
-  assert.equal(missingOwned.checks.find((entry: { id: string }) => entry.id === "scaffold-intent-mismatch")?.status, "FAIL");
+  assert.equal(doctorChecks(missingOwned).find((entry) => entry.id === "scaffold-intent-mismatch")?.status, "FAIL");
 
   await fs.writeFile(skippedPath, skippedContent);
   const existingSkipped = await doctorBrightwebApp({ targetDir }, { workspaceRoot: REPO_ROOT });
   assert.equal(existingSkipped.ok, false);
-  assert.match(existingSkipped.checks.find((entry: { id: string }) => entry.id === "scaffold-intent-mismatch")?.message || "", /skipped, current/);
+  assert.match(doctorChecks(existingSkipped).find((entry) => entry.id === "scaffold-intent-mismatch")?.message || "", /skipped, current/);
 });
 
 test("bw scaffold list and manage expose and reset per-file intent", async (t) => {
@@ -1462,7 +1468,7 @@ test("bw scaffold list and manage expose and reset per-file intent", async (t) =
   await fs.rm(missingPath);
   await scaffoldBrightwebApp("skip", [missingRelativePath], { targetDir }, { workspaceRoot: REPO_ROOT });
   const listed = await scaffoldBrightwebApp("list", [], { targetDir }, { workspaceRoot: REPO_ROOT });
-  assert.deepEqual(listed.entries.find((entry: { relativePath: string }) => entry.relativePath === relativePath), {
+  assert.deepEqual(listed.entries!.find((entry: { relativePath: string }) => entry.relativePath === relativePath), {
     relativePath,
     module: "crm",
     status: "drifted",
@@ -1470,16 +1476,16 @@ test("bw scaffold list and manage expose and reset per-file intent", async (t) =
   });
   await runBwCli(["scaffold", "list", "--target-dir", targetDir], { workspaceRoot: REPO_ROOT });
   const managed = await scaffoldBrightwebApp("manage", [relativePath], { targetDir }, { workspaceRoot: REPO_ROOT });
-  assert.equal(managed.changes[0].intent, "managed");
-  assert.equal(managed.changes[0].status, "drifted");
+  assert.equal(managed.changes![0].intent, "managed");
+  assert.equal(managed.changes![0].status, "drifted");
   const manifest = await readJson(path.join(targetDir, ".brightweb", "app-manifest.json"));
   assert.equal(manifest.scaffoldFiles[relativePath].intent, undefined);
   const managedMissing = await scaffoldBrightwebApp("manage", [missingRelativePath], { targetDir }, { workspaceRoot: REPO_ROOT });
-  assert.equal(managedMissing.changes[0].status, "missing");
+  assert.equal(managedMissing.changes![0].status, "missing");
   assert.equal(managedMissing.manifest.scaffoldFiles[missingRelativePath].intent, undefined);
   await fs.writeFile(missingPath, missingContent);
   const managedCurrent = await scaffoldBrightwebApp("manage", [missingRelativePath], { targetDir }, { workspaceRoot: REPO_ROOT });
-  assert.equal(managedCurrent.changes[0].status, "current");
+  assert.equal(managedCurrent.changes![0].status, "current");
   await assert.rejects(() => scaffoldBrightwebApp("skip", [relativePath], { targetDir }, { workspaceRoot: REPO_ROOT }), /Cannot skip existing/);
   await fs.rm(path.join(targetDir, relativePath));
   await assert.rejects(() => scaffoldBrightwebApp("own", [relativePath], { targetDir }, { workspaceRoot: REPO_ROOT }), /Cannot own missing/);
@@ -1501,11 +1507,12 @@ test("bw adopt dry-runs without writes, then records baseline cursors and honest
   const preview = await adoptBrightwebApp({ targetDir, dryRun: true, ownedSurface: ["shell"] }, { workspaceRoot: REPO_ROOT, now: "2026-07-20T10:00:00.000Z" });
   await assert.rejects(() => fs.access(path.join(targetDir, ".brightweb", "app-manifest.json")));
   assert.deepEqual(await migrationSnapshot(targetDir), migrationsBefore);
-  assert.equal(preview.manifest.migrationCursor.crm, "20260316092000_crm_v1.sql");
-  assert.equal(preview.manifest.adoptionNotes.cursorStrategies.crm, "baseline-header");
-  assert.equal(preview.manifest.scaffoldFiles["app/(shell)/crm/page.tsx"].status, "drifted");
-  assert.deepEqual(preview.manifest.ownedSurfaces, ["shell"]);
-  assert.ok(preview.warnings.some((warning: string) => warning.includes("Later package migrations are UNAPPLIED")));
+  const previewManifest = preview.manifest as any;
+  assert.equal(previewManifest.migrationCursor.crm, "20260316092000_crm_v1.sql");
+  assert.equal(previewManifest.adoptionNotes.cursorStrategies.crm, "baseline-header");
+  assert.equal(previewManifest.scaffoldFiles["app/(shell)/crm/page.tsx"].status, "drifted");
+  assert.deepEqual(previewManifest.ownedSurfaces, ["shell"]);
+  assert.ok(preview.warnings!.some((warning: string) => warning.includes("Later package migrations are UNAPPLIED")));
 
   const result = await adoptBrightwebApp({ targetDir, ownedSurface: ["shell"] }, { workspaceRoot: REPO_ROOT, now: "2026-07-20T10:00:00.000Z" });
   assert.deepEqual(validateAppManifest(result.manifest), []);
@@ -1516,8 +1523,9 @@ test("bw adopt cursor override wins and existing manifests require --force", asy
   const { root, targetDir } = await legacyFixture();
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const result = await adoptBrightwebApp({ targetDir, cursor: ["crm=20260421201523_portal_read_indexes.sql"] }, { workspaceRoot: REPO_ROOT });
-  assert.equal(result.manifest.migrationCursor.crm, "20260421201523_portal_read_indexes.sql");
-  assert.equal(result.manifest.adoptionNotes.cursorStrategies.crm, "override");
+  const adoptedManifest = result.manifest as any;
+  assert.equal(adoptedManifest.migrationCursor.crm, "20260421201523_portal_read_indexes.sql");
+  assert.equal(adoptedManifest.adoptionNotes.cursorStrategies.crm, "override");
   await assert.rejects(() => adoptBrightwebApp({ targetDir }, { workspaceRoot: REPO_ROOT }), /Refusing to overwrite/);
 });
 
@@ -1548,7 +1556,7 @@ test("bw diff prints a real unified diff and identifies a clean file", async (t)
   assert.match(changed.diff, /^--- a\/template\//);
   assert.match(changed.diff, /^\+\/\/ app-owned change$/m);
   const listed = await diffBrightwebScaffold(undefined, { targetDir, list: true }, { workspaceRoot: REPO_ROOT });
-  assert.ok(listed.drift.drifted.includes("app/(shell)/crm/page.tsx"));
+  assert.ok(listed.drift!.drifted.includes("app/(shell)/crm/page.tsx"));
 });
 
 test("bw remove refuses a required module and preserves migrations", async (t) => {
@@ -1585,7 +1593,7 @@ test("bw remove deletes clean scaffold files, leaves drifted files, and never to
   assert.deepEqual(await migrationSnapshot(targetDir), migrationsBefore);
   const doctor = await doctorBrightwebApp({ targetDir }, { workspaceRoot: REPO_ROOT });
   assert.equal(doctor.ok, true);
-  assert.equal(doctor.checks.find((entry: { id: string }) => entry.id === "scaffold")?.status, "WARN");
+  assert.equal(doctorChecks(doctor).find((entry) => entry.id === "scaffold")?.status, "WARN");
   await addBrightwebModule("crm", { targetDir }, { workspaceRoot: REPO_ROOT });
   assert.equal(await fs.readFile(driftedPath, "utf8"), "export default function ClientPage() { return null; }\n// keep me\n");
   await fs.access(cleanPath);
@@ -1600,11 +1608,11 @@ test("bw doctor fails a null migration cursor unless adoption allows it", async 
   await writeJson(manifestPath, manifest);
   const failed = await doctorBrightwebApp({ targetDir }, { workspaceRoot: REPO_ROOT });
   assert.equal(failed.ok, false);
-  assert.match(failed.checks.find((entry: { id: string }) => entry.id === "migrations")?.message, /crm: migration cursor is null/);
+  assert.match(doctorChecks(failed).find((entry) => entry.id === "migrations")?.message ?? "", /crm: migration cursor is null/);
   manifest.adoptionNotes = { allowUncursored: true };
   await writeJson(manifestPath, manifest);
   const allowed = await doctorBrightwebApp({ targetDir }, { workspaceRoot: REPO_ROOT });
-  assert.notEqual(allowed.checks.find((entry: { id: string }) => entry.id === "migration-cursor-crm")?.status, "FAIL");
+  assert.notEqual(doctorChecks(allowed).find((entry) => entry.id === "migration-cursor-crm")?.status, "FAIL");
   await assert.rejects(() => upgradeBrightwebApp("crm", { targetDir }, { workspaceRoot: REPO_ROOT, fetchImpl: mockNpmFetch }), /Migration upgrade blocked.*null migration cursor/);
 });
 

@@ -581,12 +581,15 @@ test("internal project detail hydrates only already-visible owner and member pro
 });
 
 test("internal team keeps each member's identity, project role and contact action together", () => {
-  const html = renderToStaticMarkup(createElement(ProjectsUiProvider, null,
-    createElement(ProjectDetailDataProvider, { initialData: {
-      ...dashboard,
-      members: [{ id: "member-ana", projectId: project.id, profileId: "ana", role: "owner", createdAt: project.createdAt, label: "Ana Martins", email: "ana@example.test", phone: null }],
-    } }, createElement(ProjectDetailTeamCard, { canManageMembers: false, memberColorRoles: { ana: "manager" } })),
-  ));
+  const html = renderToStaticMarkup(createElement(ProjectsUiProvider, {
+    children: createElement(ProjectDetailDataProvider, {
+      initialData: {
+        ...dashboard,
+        members: [{ id: "member-ana", projectId: project.id, profileId: "ana", role: "owner", createdAt: project.createdAt, label: "Ana Martins", email: "ana@example.test", phone: null }],
+      },
+      children: createElement(ProjectDetailTeamCard, { canManageMembers: false, memberColorRoles: { ana: "manager" } }),
+    }),
+  }));
   const memberRow = html.match(/<li\b[^>]*>[\s\S]*?<\/li>/)?.[0] ?? "";
   assert.match(memberRow, /Ana Martins/);
   assert.match(memberRow, /ana@example.test/);
@@ -687,24 +690,26 @@ test("projects dashboard composes its registered route into attention row links"
 
   const html = renderToStaticMarkup(createElement(
     DashboardProjectComponentsProvider,
-    { value: components },
-    createElement(ProjectsView, {
-      projects: {
-        generatedAt: "2026-08-16T12:00:00.000Z",
-        kpis: {
-          projectsActive: 1,
-          projectsAtRisk: 1,
-          projectsOverdue: 0,
-          projectsDueNext7Days: 0,
-          projectsWithoutOwner: 0,
-          projectBlockedTasks: 0,
-          projectsAttention: 1,
-          projectsOnTrack: 0,
+    {
+      value: components,
+      children: createElement(ProjectsView, {
+        projects: {
+          generatedAt: "2026-08-16T12:00:00.000Z",
+          kpis: {
+            projectsActive: 1,
+            projectsAtRisk: 1,
+            projectsOverdue: 0,
+            projectsDueNext7Days: 0,
+            projectsWithoutOwner: 0,
+            projectBlockedTasks: 0,
+            projectsAttention: 1,
+            projectsOnTrack: 0,
+          },
+          projects: { overdue: [], attention: [project], milestones: [], milestonesNext7Days: [] },
         },
-        projects: { overdue: [], attention: [project], milestones: [], milestonesNext7Days: [] },
-      },
-      isLoading: false,
-    }),
+        isLoading: false,
+      }),
+    },
   ));
 
   assert.match(html, /href="\/projetos\/project%20%2F%3F"/);

@@ -359,7 +359,7 @@ test("project read access returns the same 404 for missing and forbidden project
 });
 
 test("project read access reports project, membership, and organization query failures as 503", async () => {
-  const failures = [
+  const failures: Parameters<typeof createProjectServiceClient>[0][] = [
     {
       projects: [{ data: null, error: { code: "XX000", message: "projects unavailable" } }],
     },

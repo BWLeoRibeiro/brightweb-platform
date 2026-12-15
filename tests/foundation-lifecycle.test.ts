@@ -26,7 +26,7 @@ function browser(t: test.TestContext) {
     cleanup: [] as Array<() => Promise<void>>,
   });
   Object.defineProperty(globalThis, "window", { configurable: true, value: window });
-  t.after(async () => { for (const cleanup of window.cleanup) await cleanup(); if (previous) Object.defineProperty(globalThis, "window", previous); else delete globalThis.window; });
+  t.after(async () => { for (const cleanup of window.cleanup) await cleanup(); if (previous) Object.defineProperty(globalThis, "window", previous); else Reflect.deleteProperty(globalThis, "window"); });
   return window;
 }
 const notification = (id: string) => ({ id, summary: id, createdAt: "2026-09-05T12:00:00Z" });
@@ -50,7 +50,7 @@ async function notificationHarness(t: test.TestContext) {
 for (const bulk of [false, true]) {
   test(`notification ${bulk ? "bulk" : "single"} dismissal cannot be reversed by an older read`, async (t) => {
     const h = await notificationHarness(t);
-    await act(async () => h.window.dispatchEvent(new Event("brightweb:notifications:refresh")));
+    await act(async () => { h.window.dispatchEvent(new Event("brightweb:notifications:refresh")); });
     const oldItems = h.calls.at(-1)!;
     await act(async () => bulk ? h.state().onDismissAll!() : h.state().onDismiss!("one"));
     const deletion = h.calls.at(-1)!;
@@ -132,11 +132,11 @@ for (const failure of ["acquire", "read", "write"]) {
     const classes = new Set<string>();
     const root = { classList: { add: (value: string) => classes.add(value), remove: (...values: string[]) => values.forEach((value) => classes.delete(value)) }, dataset: {}, style: {} };
     Object.defineProperty(globalThis, "document", { configurable: true, value: { documentElement: root } });
-    t.after(() => { if (previous) Object.defineProperty(globalThis, "document", previous); else delete globalThis.document; });
+    t.after(() => { if (previous) Object.defineProperty(globalThis, "document", previous); else Reflect.deleteProperty(globalThis, "document"); });
     let theme!: ReturnType<typeof useTheme>;
     function Probe() { theme = useTheme(); return null; }
     let renderer!: ReactTestRenderer;
-    await act(async () => { renderer = create(React.createElement(ThemeProvider, { defaultTheme: "system" }, React.createElement(Probe))); });
+    await act(async () => { renderer = create(React.createElement(ThemeProvider, { defaultTheme: "system", children: React.createElement(Probe) })); });
     window.cleanup.push(async () => { await act(async () => renderer.unmount()); });
     assert.equal(theme.resolvedTheme, "dark"); assert.ok(classes.has("dark"));
     await act(async () => theme.setTheme("light"));
@@ -172,7 +172,7 @@ test("dashboard overview fallback isolates errors and a section refresh supersed
   assert.equal(state.isProjectsLoading, false); assert.equal(state.isCrmLoading, false);
   assert.deepEqual(state.errors, { crm: "crm failed" }); assert.deepEqual(notifications, []);
   await act(async () => state.refresh());
-  await act(async () => window.dispatchEvent(new CustomEvent("dashboard:refresh", { detail: { sections: ["projects"] } })));
+  await act(async () => { window.dispatchEvent(new CustomEvent("dashboard:refresh", { detail: { sections: ["projects"] } })); });
   const freshProjects = { ...projects, kpis: { ...projects.kpis, projectsActive: 99 } };
   await act(async () => projectRequests[1].resolve({ data: freshProjects }));
   await act(async () => overviews[1].resolve({ data: { projects, crm } }));
@@ -225,7 +225,7 @@ test("duplicate notification dismissal shares its pending mutation and optimisti
   const h = await notificationHarness(t);
   await act(async () => { h.state().onDismiss!("one"); h.state().onDismiss!("one"); });
   assert.equal(h.calls.filter(call => call.method === "DELETE").length, 1);
-  assert.equal(h.state().notifications.length, 1);
+  assert.equal(h.state().notifications!.length, 1);
 });
 
 test("dashboard client replacement loads the new source and ignores old requests", async t => {
@@ -261,7 +261,7 @@ test("notification endpoint replacement clears feed state and rejects stale dism
   assert.deepEqual(h.state().notifications, []);
   await act(async () => h.state().onDismiss!("one"));
   assert.equal(h.calls.length, count);
-  await act(async () => h.window.dispatchEvent(new Event("brightweb:notifications:refresh")));
+  await act(async () => { h.window.dispatchEvent(new Event("brightweb:notifications:refresh")); });
   const freshItems = h.calls.findLast(call => call.url === "/new?limit=8")!;
   await act(async () => freshItems.resolve(items("new")));
   const recoveredCount = h.calls.length;

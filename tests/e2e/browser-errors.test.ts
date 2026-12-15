@@ -35,7 +35,8 @@ test("browser diagnostics retain failure context without auth tokens", () => {
   const page = new EventEmitter();
   const verify = observeBrowserErrors(page, { appUrl });
   page.emit("console", { type: () => "error", text: () => "Connection failed https://example.test/auth/callback?token_hash=private-value sb_secret_example" });
-  assert.throws(verify, error => {
+  assert.throws(verify, (error: unknown) => {
+    assert.ok(error instanceof Error);
     assert.match(error.message, /Connection failed https:\/\/example.test\/auth\/callback/);
     assert.doesNotMatch(error.message, /private-value|sb_secret_example/);
     return true;

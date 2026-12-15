@@ -167,6 +167,7 @@ export async function runRollout({
   onProgress = async () => {},
 }) {
   const startedAt = toDate(now()).toISOString();
+  /** @type {Record<string, any>} */
   const clients = {};
   for (const c of plan.unsupported) {
     clients[c.id] = { status: "unsupported", wave: null, repository: c.repository, reason: `${c.kind} distribution is not supported` };

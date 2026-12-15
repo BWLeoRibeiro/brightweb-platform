@@ -30,22 +30,70 @@ test("private files are blocked even when force-added, while example configurati
   }
 });
 
-test("every external workflow action is pinned to a full commit", () => {
-  for (const file of readdirSync(workflows).filter(name => /\.ya?ml$/.test(name))) {
-    for (const job of Object.values(workflow(file).jobs) as any[]) {
-      for (const { uses } of [job, ...(job.steps ?? [])]) {
-        if (uses && !uses.startsWith("./")) assert.match(uses, /@[a-f0-9]{40}$/, file);
+test("every external workflow action is pinned to a full commit and no run script interpolates expressions", () => {
+  for (const file of readdirSync(workflows).filter((name) => /\.ya?ml$/.test(name))) {
+    const doc = workflow(file);
+    for (const [jobName, job] of Object.entries(doc.jobs) as Array<[string, any]>) {
+      for (const step of [job, ...(job.steps ?? [])]) {
+        if (step.uses && !step.uses.startsWith("./")) {
+          assert.match(step.uses, /@[a-f0-9]{40}$/, `${file}:${jobName} uses unpinned action ${step.uses}`);
+        }
+        if (typeof step.run === "string") {
+          assert.doesNotMatch(step.run, /\$\{\{/, `${file}:${jobName} step "${step.name}" interpolates expression into run script`);
+        }
       }
     }
   }
 });
 
-test("a missing or unsuccessful public scan or admin database gate blocks the CI receipt", () => {
-  const job = workflow("ci.yml").jobs["required-verification"];
+test("CI uses per-PR cancellation and per-SHA main concurrency without cancelling main pushes", () => {
+  const ci = workflow("ci.yml");
+  assert.match(ci.concurrency.group, /github\.event_name == 'pull_request' && github\.ref \|\| github\.sha/);
+  assert.equal(ci.concurrency["cancel-in-progress"], "${{ github.event_name == 'pull_request' }}");
+});
+
+test("every required CI gate and split build dependency is enforced by the CI receipt", () => {
+  const jobs = workflow("ci.yml").jobs;
+  const packedShards = [
+    "packed-platform",
+    "packed-core-site",
+    "packed-historical-automated",
+    "packed-historical-local",
+    "packed-historical-parent",
+  ];
+  const workspaceJobs = [
+    "workspace-types",
+    "workspace-tests",
+    "build-preview",
+    "build-operations",
+    "build-docs",
+  ];
+  const expectedRequired = [
+    "public-source",
+    "build-preflight",
+    ...packedShards,
+    ...workspaceJobs,
+    "runtime-smoke",
+    "database-admin",
+    "database",
+    "consumer",
+  ];
+  assert.equal(expectedRequired.length, 16);
+
+  const needsOf = (name: string) => [jobs[name]?.needs].flat().filter(Boolean);
+  assert.deepEqual(needsOf("build-preflight"), ["public-source"]);
+  for (const shard of packedShards) {
+    assert.deepEqual(needsOf(shard), ["build-preflight"], `${shard} must depend on build-preflight`);
+  }
+  for (const workspaceJob of workspaceJobs) {
+    assert.deepEqual(needsOf(workspaceJob), ["build-preflight"], `${workspaceJob} must depend on build-preflight`);
+  }
+
+  const job = jobs["required-verification"];
   const required = job.steps.find((step: any) => step.env?.BW_REQUIRED_JOBS).env.BW_REQUIRED_JOBS.split(",");
-  assert.deepEqual(required, job.needs);
-  for (const gate of ["public-source", "database-admin"]) {
-    assert.ok(required.includes(gate));
+  assert.deepEqual(job.needs, expectedRequired);
+  assert.deepEqual(required, expectedRequired);
+  for (const gate of expectedRequired) {
     for (const result of [undefined, "failure", "skipped", "cancelled"]) {
       const results = Object.fromEntries(required.map((name: string) => [name, { result: name === gate ? result : "success" }]));
       assert.throws(() => verificationReceipt({ required, results }), /Required verification/);

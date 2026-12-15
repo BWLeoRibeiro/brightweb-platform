@@ -154,7 +154,7 @@ test("github client never leaks the token in errors", async () => {
     seen.push({ url, init });
     return { status: 401, json: async () => ({ message: `Bad credentials ${token}` }) };
   };
-  const gh = createGitHubClient({ token, fetchImpl });
+  const gh = createGitHubClient({ token, fetchImpl: fetchImpl as unknown as typeof globalThis.fetch });
   await assert.rejects(gh.dispatchWorkflow({ repository: "acme/app", workflow: "bw-upgrade.yml", ref: "main", inputs: {} }), (error: any) => {
     assert.equal(error.status, 401);
     assert.ok(!error.message.includes(token));
@@ -189,13 +189,13 @@ function fakeFetch({ npmOk = true } = {}) {
   return { fetchImpl, calls, github: () => calls.filter((u) => u.startsWith("https://api.github.com")) };
 }
 
-const quiet = { write: () => true };
+const quiet = { write: () => true } as unknown as typeof process.stdout;
 const argsFor = (f: any) => ["--release-set", f.set, "--published-packages", f.published, "--registry", f.registry, "--status-file", f.status];
 
 test("distribute: publication verification failure => no dispatch, exit 1", async () => {
   const f = await writeFixtures();
   const fetch = fakeFetch({ npmOk: false });
-  const code = await main(argsFor(f), { env: { BW_DISPATCH_TOKEN: "t" }, fetchImpl: fetch.fetchImpl, sleep: async () => {}, stdout: quiet });
+  const code = await main(argsFor(f), { env: { BW_DISPATCH_TOKEN: "t" }, fetchImpl: fetch.fetchImpl as unknown as typeof globalThis.fetch, sleep: async () => {}, stdout: quiet });
   assert.equal(code, 1);
   assert.equal(fetch.github().length, 0);
 });
@@ -203,10 +203,10 @@ test("distribute: publication verification failure => no dispatch, exit 1", asyn
 test("distribute: missing token => exit 1, no dispatch; dry run works without token", async () => {
   const f = await writeFixtures();
   const fetch = fakeFetch();
-  assert.equal(await main(argsFor(f), { env: {}, fetchImpl: fetch.fetchImpl, sleep: async () => {}, stdout: quiet }), 1);
+  assert.equal(await main(argsFor(f), { env: {}, fetchImpl: fetch.fetchImpl as unknown as typeof globalThis.fetch, sleep: async () => {}, stdout: quiet }), 1);
   assert.equal(fetch.github().length, 0);
 
-  assert.equal(await main([...argsFor(f), "--dry-run"], { env: {}, fetchImpl: fetch.fetchImpl, sleep: async () => {}, stdout: quiet }), 0);
+  assert.equal(await main([...argsFor(f), "--dry-run"], { env: {}, fetchImpl: fetch.fetchImpl as unknown as typeof globalThis.fetch, sleep: async () => {}, stdout: quiet }), 0);
   assert.equal(fetch.github().length, 0);
   const status = JSON.parse(await fs.readFile(f.status, "utf8"));
   assert.equal(status.outcome, "dry-run");

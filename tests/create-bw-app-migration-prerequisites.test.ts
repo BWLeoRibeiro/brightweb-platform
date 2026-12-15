@@ -53,7 +53,7 @@ async function fixture(t: any) {
   const runtime = { fetchImpl: async (url: string) => ({ ok: true, json: async () => ({ version: versions[decodeURIComponent(url.split("/").at(-2)!)] }) }) };
   return { targetDir, cliRoot, manifestPath, migrationsDir, manifest, upgrade, runtime, pending };
 }
-for (const scope of ["admin", "orgs"]) {
+for (const scope of ["admin", "orgs"] as const) {
   test(`${scope}-only refuses missing Core prerequisite before any app or SQL write`, async t => {
     const f = await fixture(t), before = await snapshot(f.targetDir);
     await assert.rejects(f.upgrade(scope, { targetDir: f.targetDir, install: true }, { ...f.runtime, installRunner: () => assert.fail("preflight must precede install") }), /Run bw upgrade core/);

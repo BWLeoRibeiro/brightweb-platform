@@ -151,8 +151,9 @@ const setRole = (user, role) => `UPDATE public.user_role_assignments SET role_co
 const session = (steps) => sql(`BEGIN; ${steps.map((step) => step.as === undefined ? `RESET ROLE; ${step.sql};`
   : `SET LOCAL ROLE authenticated; SET LOCAL request.jwt.claim.sub = '${step.as === null ? "" : uid(step.as)}'; ${step.sql};`).join(" ")} ROLLBACK;`).split("\n");
 
+const postgresImage = process.env.BW_TEST_POSTGRES_IMAGE ?? "public.ecr.aws/docker/library/postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67";
 try {
-  docker(["run", "--detach", "--rm", "--name", container, "-e", "POSTGRES_HOST_AUTH_METHOD=trust", "postgres:17-alpine"]);
+  docker(["run", "--detach", "--rm", "--name", container, "-e", "POSTGRES_HOST_AUTH_METHOD=trust", postgresImage]);
   docker(["exec", container, "sh", "-c", "attempt=0; until pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; do attempt=$((attempt+1)); [ $attempt -lt 300 ] || exit 1; sleep 0.1; done"]);
   sql("CREATE ROLE authenticated; CREATE ROLE authenticator; CREATE ROLE anon; CREATE ROLE service_role BYPASSRLS;");
 

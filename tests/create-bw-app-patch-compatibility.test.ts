@@ -131,5 +131,5 @@ test("pnpm settings patch map takes precedence over legacy package configuration
   await writePatch(root, `${CRM}@0.18.4`, "json");
   await writePatch(root, `${CRM}@0.18.4 || 0.18.5`, "yaml");
   const result = await updateBrightwebApp({ targetDir: app, dryRun: true }, runtime);
-  assert.equal(result.plan.targetVersions[CRM], targetVersion);
+  assert.equal((result.plan.targetVersions as Record<string, string>)[CRM], targetVersion);
 });

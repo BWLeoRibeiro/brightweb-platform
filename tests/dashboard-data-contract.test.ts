@@ -46,6 +46,7 @@ const project: ProjectListItem = {
   ownerEmail: "ada@example.com",
   ownerPhone: null,
   activatedAt: "2026-07-01",
+  startDate: "2026-07-01",
   targetDate: "2026-07-23",
   completedAt: null,
   cancellationReason: null,

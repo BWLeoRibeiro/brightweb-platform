@@ -1310,17 +1310,18 @@ test("CRM handler helpers parse params and return JSON envelopes", async () => {
     { page: 3, pageSize: 100, search: "bright" },
   );
 
+  type CrmDeps = Parameters<typeof createCrmContactsGetHandler>[0];
   let receivedContactsParams: Record<string, unknown> | null = null;
   const contactsHandler = createCrmContactsGetHandler({
     getAccess: async () => ({ ok: true, supabase: {} }),
-    listContacts: async (_supabase, params) => {
+    listContacts: async (_supabase: unknown, params: unknown) => {
       receivedContactsParams = params as Record<string, unknown>;
       return { items: [], page: 2, pageSize: 25, total: 0, totalPages: 1 };
     },
     listOrganizations: async () => ({ items: [], page: 1, pageSize: 20, total: 0, totalPages: 1 }),
     getStats: async () => ({ total: 0, byStatus: {} }),
     listOwners: async () => [],
-  });
+  } as unknown as CrmDeps);
   const contactsResponse = await contactsHandler(
     new Request("https://example.com/api/crm/contacts?page=2&pageSize=25&search=ana&status=lead"),
   );
@@ -1347,16 +1348,16 @@ test("CRM handler helpers parse params and return JSON envelopes", async () => {
   const organizationsHandler = createCrmOrganizationsGetHandler({
     getAccess: async () => ({ ok: true, supabase: {} }),
     listContacts: async () => ({ items: [], page: 1, pageSize: 50, total: 0, totalPages: 1 }),
-    listOrganizations: async (_supabase, params) => ({
-      items: [{ id: "org-1", name: params.search ?? "", industry: null, company_size: null, budget_range: null, website_url: null, address: null, taxIdentifierValue: null, primary_contact_id: null, created_at: "2026-01-01T00:00:00.000Z" }],
-      page: params.page ?? 1,
-      pageSize: params.pageSize ?? 20,
+    listOrganizations: async (_supabase: unknown, params?: { page?: number; pageSize?: number; search?: string | null }) => ({
+      items: [{ id: "org-1", name: params?.search ?? "", industry: null, company_size: null, budget_range: null, website_url: null, address: null, taxIdentifierValue: null, primary_contact_id: null, created_at: "2026-01-01T00:00:00.000Z" }],
+      page: params?.page ?? 1,
+      pageSize: params?.pageSize ?? 20,
       total: 1,
       totalPages: 1,
     }),
     getStats: async () => ({ total: 0, byStatus: {} }),
     listOwners: async () => [],
-  });
+  } as unknown as CrmDeps);
   const organizationsResponse = await organizationsHandler(
     new Request("https://example.com/api/crm/organizations?page=3&pageSize=40&search=Bright"),
   );
@@ -1388,7 +1389,7 @@ test("CRM handler helpers parse params and return JSON envelopes", async () => {
     listOrganizations: async () => ({ items: [], page: 1, pageSize: 20, total: 0, totalPages: 1 }),
     getStats: async () => ({ total: 0, byStatus: {} }),
     listOwners: async () => [],
-  });
+  } as unknown as CrmDeps);
   const statsResponse = await statsHandler(new Request("https://example.com/api/crm/stats"));
   assert.equal(statsResponse.status, 401);
   assert.deepEqual(await statsResponse.json(), {
@@ -1403,7 +1404,7 @@ test("CRM handler helpers parse params and return JSON envelopes", async () => {
     listOwners: async () => {
       throw new Error("Broken owners");
     },
-  });
+  } as unknown as CrmDeps);
   const ownersResponse = await ownersHandler(new Request("https://example.com/api/crm/owners"));
   assert.equal(ownersResponse.status, 500);
   assert.deepEqual(await ownersResponse.json(), {

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { observeBrowserErrors } from "./browser-errors.mjs";
+import { redactSensitiveText } from "./diagnostics.mjs";
 
 // Compatible with consumer-smoke --context-setup / --consumer-checks. The
 // production browser may contact only the app and disposable loopback services.
@@ -23,7 +24,16 @@ function localOrigin(value) {
 
 const safeTaskKeys = ["id", "projectId", "clientTitle", "clientInstructions", "publicationGeneration", "workflow", "revision", "dueDate", "milestone", "responsibleLabel", "response", "reviewFeedback", "submissionSequence"].sort();
 
-export async function runConsumerChecks({ appUrl, backend, user, project, staffProjectsPath = "/projetos", setupContext: configureContext = setupContext }) {
+export async function runConsumerChecks({
+  appUrl,
+  backend,
+  user,
+  project,
+  staffProjectsPath = "/projetos",
+  setupContext: configureContext = setupContext,
+  recordEvidence = false,
+  evidenceDir: explicitEvidenceDir = null,
+}) {
   localOrigin(appUrl); localOrigin(backend.url);
   assert(["/projetos", "/projects"].includes(staffProjectsPath), "Use the explicit supported consumer or preview Projects route");
   assert(user.email.endsWith("@example.invalid"));
@@ -31,10 +41,20 @@ export async function runConsumerChecks({ appUrl, backend, user, project, staffP
   project = await backend.createProject({ profileId: user.profileId });
   const fixtureSuffix = randomUUID().slice(0, 8);
   const { chromium, expect } = await import("playwright/test");
-  const evidenceDir = path.resolve(process.env.CLIENT_TASK_BROWSER_EVIDENCE_DIR ?? path.join(import.meta.dirname, "../../verification-results/client-tasks"));
-  await mkdir(evidenceDir, { recursive: true });
+  const shouldRecordEvidence = Boolean(
+    explicitEvidenceDir
+    || recordEvidence === true
+    || (recordEvidence !== false && process.env.CLIENT_TASK_BROWSER_EVIDENCE_DIR),
+  );
+  const evidenceDir = shouldRecordEvidence
+    ? path.resolve(explicitEvidenceDir ?? process.env.CLIENT_TASK_BROWSER_EVIDENCE_DIR ?? path.join(import.meta.dirname, "../../verification-results/client-tasks"))
+    : null;
+  if (evidenceDir) await mkdir(evidenceDir, { recursive: true });
   const evidence = { mutationResponseControls: [], navigation: [], startedAt: new Date().toISOString(), mode: "served production build; actual GoTrue and disposable Supabase", checks: [], screenshots: [], persisted: {} };
-  const save = async () => writeFile(path.join(evidenceDir, "browser-results.json"), `${JSON.stringify(evidence, null, 2)}\n`);
+  const save = async () => {
+    if (!evidenceDir) return;
+    await writeFile(path.join(evidenceDir, "browser-results.json"), `${JSON.stringify(evidence, null, 2)}\n`);
+  };
   const stage = async (name, action) => {
     evidence.currentStage = name;
     console.log(`[client-tasks-browser] ${name}`);
@@ -45,6 +65,7 @@ export async function runConsumerChecks({ appUrl, backend, user, project, staffP
     await save();
   };
   const screen = async (page, name) => {
+    if (!evidenceDir) return;
     const filename = `browser-${name}.png`;
     await page.screenshot({ path: path.join(evidenceDir, filename), fullPage: true, timeout: 10_000 });
     evidence.screenshots.push(filename);
@@ -135,7 +156,7 @@ export async function runConsumerChecks({ appUrl, backend, user, project, staffP
   const closeSheet = async (page) => {
     // A mutation temporarily unmounts the sheet while rereading its resource.
     // Wait for that real readiness boundary before asking to dismiss it.
-    await expect(page.getByRole("dialog").getByRole("button", { name: "Editar configuração", exact: true })).toBeEnabled();
+    await expect(page.getByRole("dialog").getByRole("button", { name: "Editar tarefa", exact: true })).toBeEnabled();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toBeHidden();
   };
@@ -207,12 +228,13 @@ export async function runConsumerChecks({ appUrl, backend, user, project, staffP
       await sheet.getByRole("radio", { name: "Membros da organização", exact: true }).check();
       await sheet.getByLabel("Título", { exact: true }).fill(title);
       await sheet.getByLabel("Instruções para o membro", { exact: true }).fill(instructions);
-      await sheet.getByLabel("Organização destinatária", { exact: true }).click();
+      await sheet.getByLabel("Organização", { exact: true }).click();
       await staffPage.getByRole("option", { name: "Consumer regression organization", exact: true }).click();
+      await sheet.getByText("Outros membros com acesso", { exact: true }).click();
       await sheet.getByLabel("Quem pode ver e responder", { exact: true }).click();
       await staffPage.getByRole("option", { name: "Pessoas selecionadas", exact: true }).click();
       await sheet.getByRole("checkbox", { name: "Cliente de prova", exact: true }).check();
-      await sheet.getByLabel("Responsável (opcional)", { exact: true }).click();
+      await sheet.getByLabel("Quem deve fazer esta tarefa?", { exact: true }).click();
       await staffPage.getByRole("option", { name: "Cliente de prova", exact: true }).click();
       await sheet.getByLabel("Meta partilhada (opcional)", { exact: true }).click();
       await staffPage.getByRole("option", { name: "Meta partilhada de prova", exact: true }).click();
@@ -234,9 +256,10 @@ export async function runConsumerChecks({ appUrl, backend, user, project, staffP
     staffNoErrors = observeBrowserErrors(staffPage, { appUrl, additionalOrigins: [backend.url] });
     await stage("staff explicitly publishes; selected client reads safe fields only", async () => {
       const sheet = await openStaffTask();
-      ({ task } = await uiMutation(staffPage, `${collectionPath}/${task.id}`, "publish", () => sheet.getByRole("button", { name: "Publicar para o membro", exact: true }).click()));
+      ({ task } = await uiMutation(staffPage, `${collectionPath}/${task.id}`, "publish", () => sheet.getByRole("button", { name: "Mostrar aos membros", exact: true }).click()));
       assert.equal(task.publication, "published");
-      await expect(sheet.getByRole("button", { name: "Retirar do membro", exact: true })).toBeVisible();
+      await sheet.getByText("Outras ações", { exact: true }).click();
+      await expect(sheet.getByRole("button", { name: "Ocultar dos membros", exact: true })).toBeVisible();
       await screen(staffPage, "04-staff-published");
       await closeSheet(staffPage);
       await refreshClient();
@@ -329,7 +352,8 @@ export async function runConsumerChecks({ appUrl, backend, user, project, staffP
     });
     await stage("withdrawal hides old response; republish starts a clean generation", async () => {
       let sheet = await openStaffTask();
-      ({ task } = await uiMutation(staffPage, `${collectionPath}/${task.id}`, "withdraw", () => sheet.getByRole("button", { name: "Retirar do membro", exact: true }).click()));
+      await sheet.getByText("Outras ações", { exact: true }).click();
+      ({ task } = await uiMutation(staffPage, `${collectionPath}/${task.id}`, "withdraw", () => sheet.getByRole("button", { name: "Ocultar dos membros", exact: true }).click()));
       assert.equal(task.publication, "withdrawn");
       await closeSheet(staffPage);
       await refreshClient();
@@ -337,7 +361,7 @@ export async function runConsumerChecks({ appUrl, backend, user, project, staffP
       await expect(clientPage.getByText(secondResponse, { exact: true })).toHaveCount(0);
       await screen(clientPage, "11-withdrawn-content-cleared");
       sheet = await openStaffTask();
-      ({ task } = await uiMutation(staffPage, `${collectionPath}/${task.id}`, "publish", () => sheet.getByRole("button", { name: "Publicar para o membro", exact: true }).click()));
+      ({ task } = await uiMutation(staffPage, `${collectionPath}/${task.id}`, "publish", () => sheet.getByRole("button", { name: "Mostrar aos membros", exact: true }).click()));
       assert(task.publicationGeneration > accepted.publicationGeneration);
       assert.equal(task.workflow, "open"); assert.equal(task.response, null);
       await closeSheet(staffPage);
@@ -374,9 +398,13 @@ export async function runConsumerChecks({ appUrl, backend, user, project, staffP
     console.log(`[client-tasks-browser] PASS ${evidence.checks.length} stages; ${evidence.screenshots.length} screenshots; actual persisted task and milestone assertions`);
   } catch (error) {
     evidence.status = "fail";
-    evidence.failure = String(error?.message ?? error).replace(/eyJ[A-Za-z0-9_.-]+/g, "[redacted token]").replace(/sb_(?:secret|publishable)_[A-Za-z0-9_-]+/g, "[redacted key]");
-    for (const [name, page] of [["failure-staff", staffPage], ["failure-client", clientPage]]) if (page && !page.isClosed()) await screen(page, name).catch(() => {});
-    await save();
+    evidence.failure = redactSensitiveText(error?.message ?? error);
+    if (evidenceDir) {
+      for (const [name, page] of [["failure-staff", staffPage], ["failure-client", clientPage]]) {
+        if (page && !page.isClosed()) await screen(page, name).catch(() => {});
+      }
+      await save();
+    }
     throw new Error(`Client task browser stage '${evidence.currentStage}' failed: ${evidence.failure}`);
   } finally {
     await browser.close();

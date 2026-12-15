@@ -57,8 +57,9 @@ test("every first-party dashboard section has a tracked scaffold endpoint and cl
 
     for (const section of sections) {
       const relativeRoute = `app/api/dashboard/${section}/route.ts`;
+      const moduleStarterFiles = MODULE_STARTER_FILES as Record<string, readonly string[]>;
       assert.ok(
-        MODULE_STARTER_FILES[moduleDefinition.key]?.includes(relativeRoute),
+        moduleStarterFiles[moduleDefinition.key]?.includes(relativeRoute),
         `Dashboard section "${section}" from ${moduleDefinition.key} is not tracked in MODULE_STARTER_FILES.`,
       );
 
