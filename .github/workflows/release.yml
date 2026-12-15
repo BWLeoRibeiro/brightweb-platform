@@ -23,9 +23,9 @@ jobs:
   version:
     # Check before granting write access, including on reruns after a transfer.
     if: >-
-      github.repository == 'BWLeoRibeiro/brightweb-platform' &&
+      github.repository == 'BrightWeb-HQ/brightweb-platform' &&
       github.repository_id == '1178055363' &&
-      github.repository_owner_id == '187354407' &&
+      github.repository_owner_id == '369370691' &&
       github.ref == 'refs/heads/main' &&
       github.event.workflow_run.workflow_id == 244460738 &&
       github.event.workflow_run.event == 'push' &&
@@ -113,9 +113,9 @@ jobs:
   release:
     needs: version
     if: >-
-      github.repository == 'BWLeoRibeiro/brightweb-platform' &&
+      github.repository == 'BrightWeb-HQ/brightweb-platform' &&
       github.repository_id == '1178055363' &&
-      github.repository_owner_id == '187354407' &&
+      github.repository_owner_id == '369370691' &&
       needs.version.outputs.publish == 'true'
     environment: npm-publish
     permissions:
@@ -182,8 +182,8 @@ jobs:
         run: |
           test "$APPROVED_SHA" = "$CI_HEAD_SHA"
           test "$GITHUB_SHA" = "$CI_HEAD_SHA"
-          test "$GITHUB_REPOSITORY" = BWLeoRibeiro/brightweb-platform
-          test "$GITHUB_REPOSITORY_OWNER_ID" = 187354407
+          test "$GITHUB_REPOSITORY" = BrightWeb-HQ/brightweb-platform
+          test "$GITHUB_REPOSITORY_OWNER_ID" = 369370691
           test "$GITHUB_REPOSITORY_ID" = 1178055363
           test "$(git rev-parse HEAD)" = "$CI_HEAD_SHA"
           test "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" = "$CI_HEAD_SHA"

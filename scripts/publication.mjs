@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 export const publisher = {
-  repository: "BWLeoRibeiro/brightweb-platform", repositoryId: 1178055363, ownerId: 187354407,
+  repository: "BrightWeb-HQ/brightweb-platform", repositoryId: 1178055363, ownerId: 369370691,
   workflow: ".github/workflows/release.yml", workflowId: 244248966, ciWorkflowId: 244460738,
 };
 

@@ -16,7 +16,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/BWLeoRibeiro/brightweb-platform.git"
+    "url": "git+https://github.com/BrightWeb-HQ/brightweb-platform.git"
   },
   "publishConfig": {
     "access": "public"

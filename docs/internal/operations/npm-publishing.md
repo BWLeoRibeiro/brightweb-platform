@@ -5,7 +5,7 @@ This repository publishes public scoped packages under `@brightweblabs/*` and th
 ## Trusted publishing requirements
 
 1. Maintain npm ownership or publish access for the `@brightweblabs` packages and `create-bw-app`.
-2. Configure each package's trusted publisher for the GitHub owner `BWLeoRibeiro`, repository `brightweb-platform`, and workflow filename `release.yml`. Enter only the workflow filename in npm, not its full path.
+2. Configure each package's trusted publisher for the GitHub owner `BrightWeb-HQ`, repository `brightweb-platform`, and workflow filename `release.yml`. Enter only the workflow filename in npm, not its full path.
 3. Keep the workflow on a GitHub-hosted runner with `id-token: write`. The existing release job uses npm trusted publishing with short-lived OIDC authentication; it does not require a long-lived `NPM_TOKEN` secret.
 4. Create the `npm-publish` environment, restrict deployments to protected `main`, and require reviewer approval. Disable administrative bypass and prevent self-review when a second maintainer is available. Bind each npm trusted publisher to this exact environment. Only the release job receives OIDC access.
 5. Protect the workflow files and publishing scripts with required review. Require the CI `required-verification` check, including the public-source scan and admin database tests. Enable repository secret scanning and push protection. Review outstanding alerts and historical artifacts privately.

@@ -87,6 +87,45 @@ test("untrusted runs and signatures stop before contacting npm", async () => {
   assert.deepEqual(calls, ["attestation"]);
 });
 
+test("rejects the pre-transfer owner slug and numeric owner ID in records and workflow runs", async () => {
+  assert.deepEqual(publisher, {
+    repository: "BrightWeb-HQ/brightweb-platform",
+    repositoryId: 1178055363,
+    ownerId: 369370691,
+    workflow: ".github/workflows/release.yml",
+    workflowId: 244248966,
+    ciWorkflowId: 244460738,
+  });
+  const oldSlug = "BWLeoRibeiro/brightweb-platform";
+  const oldOwnerId = 187354407;
+
+  for (const badPublisher of [
+    { ...publisher, repository: oldSlug },
+    { ...publisher, ownerId: oldOwnerId },
+    { ...publisher, repository: oldSlug, ownerId: oldOwnerId },
+  ]) {
+    const changed = { ...record, publisher: badPublisher };
+    const { calls, options } = harness();
+    await assert.rejects(
+      verifyPublicationRecord(changed, set, { ...options, approvedDigest: publicationDigest(changed) }),
+      /Untrusted/,
+    );
+    assert.deepEqual(calls, []);
+  }
+
+  for (const ci of [false, true]) {
+    for (const badRepository of [
+      { id: publisher.repositoryId, full_name: oldSlug, owner: { id: publisher.ownerId } },
+      { id: publisher.repositoryId, full_name: publisher.repository, owner: { id: oldOwnerId } },
+      { id: publisher.repositoryId, full_name: oldSlug, owner: { id: oldOwnerId } },
+    ]) {
+      const { calls, options } = harness("", { repository: badRepository }, ci);
+      await assert.rejects(verifyPublicationRecord(record, set, options), /Untrusted/);
+      assert.ok(!calls.includes("registry"));
+    }
+  }
+});
+
 test("reject registry substitution, incorrect digests and tampered package bytes", async () => {
   for (const fault of ["redirect", "digest", "bytes"]) {
     await assert.rejects(verifyPublicationRecord(record, set, harness(fault).options), /mismatch/);
