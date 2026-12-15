@@ -51,6 +51,7 @@ concurrency:
 jobs:
   distribute:
     if: >-
+      github.event.repository.private == true &&
       vars.BW_DISTRIBUTION_ENABLED == 'true' && github.ref == 'refs/heads/main' && (
         github.event_name == 'workflow_dispatch' || (
           github.event.workflow_run.conclusion == 'success' &&
@@ -89,6 +90,15 @@ jobs:
             .head_repository.full_name == $repo' "$RUNNER_TEMP/release-run.json" > /dev/null \
             || { echo "::error::Run $run_id is not a completed Release Packages run on main"; exit 1; }
           gh api "repos/$REPOSITORY/actions/runs/$run_id/jobs?per_page=100" > "$RUNNER_TEMP/release-jobs.json"
+          # A successful version-only run has no publication steps or artifact.
+          if jq -e '
+            any(.jobs[]; .name == "version" and .conclusion == "success") and
+            any(.jobs[]; .name == "release" and .conclusion == "skipped")
+          ' "$RUNNER_TEMP/release-jobs.json" >/dev/null; then
+            echo "published=false" >> "$GITHUB_OUTPUT"
+            echo "The publishing job was skipped. Nothing to distribute." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           jq -e '
             [.jobs[].steps[]? | select(.name == "Create release PR or publish") | .conclusion] == ["success"] and
             ([.jobs[].steps[]? | select(.name == "Upload publication record") | .conclusion] | all(. == "success" or . == "skipped"))' \
@@ -130,14 +140,14 @@ jobs:
 
       - name: Checkout the released commit
         if: steps.release.outputs.published == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ steps.release.outputs.head_sha }}
           persist-credentials: false
 
       - name: Download publication record
         if: steps.release.outputs.published == 'true'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: brightweb-publication
           path: ${{ runner.temp }}/publication
@@ -146,7 +156,7 @@ jobs:
 
       - name: Download previous distribution status
         if: steps.release.outputs.published == 'true' && inputs.previous_status_run_id != ''
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: brightweb-distribution-status
           path: ${{ runner.temp }}/previous-status
@@ -155,7 +165,7 @@ jobs:
 
       - name: Setup Node.js
         if: steps.release.outputs.published == 'true'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
 
@@ -193,7 +203,7 @@ jobs:
       - name: Mint dispatch token
         if: steps.release.outputs.published == 'true' && steps.release.outputs.dry_run == 'false' && steps.plan.outputs.repositories != ''
         id: token
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
         with:
           app-id: ${{ vars.BW_DISPATCH_APP_ID }}
           private-key: ${{ secrets.BW_DISPATCH_APP_PRIVATE_KEY }}
@@ -225,7 +235,7 @@ jobs:
       - name: Upload distribution status
         id: status
         if: always() && steps.release.outputs.published == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: brightweb-distribution-status
           path: ${{ runner.temp }}/distribution-status/

@@ -1,6 +1,6 @@
 # BrightWeb Operations App
 
-Private, admin-only app for the client portfolio and hybrid upgrades (Initiative C).
+Public source for an admin-only app for the client portfolio and hybrid upgrades (Initiative C).
 It lives in `apps/operations` (`brightweb-operations`, private, never published, not part of
 `create-bw-app` templates or the root `pnpm build` filter). Generated client apps never import it.
 
@@ -21,6 +21,8 @@ PR checks, human review, PR state, production deployment and health. A successfu
 Without PR evidence the headline stays unknown. The checks reflect the commit checks and statuses visible
 to the app. GitHub enforces branch protection. An open PR with no eligibility label stays in the review
 inbox pending approval, even when the registry allows automatic merges.
+
+Keep the public registry empty. Use a private deployment and set `BW_OPERATIONS_REPO_ROOT` to a separate private data directory for live operation. Never commit client records, display metadata, private URLs or rollout reports here.
 
 ## Modes
 
@@ -78,7 +80,7 @@ artifacts and applies the registry at the published commit.
 | `BW_OPERATIONS_DEMO` | `false` disables demo fallback |
 | `BW_OPERATIONS_REPO_ROOT` | Where `distribution/clients.json`, optional `distribution/operations.json` and `brightweb-release.json` are read (default: `../..` from the app) |
 
-`distribution/operations.json` (optional, reviewed PR) adds display metadata only:
+`distribution/operations.json` (optional, private data directory) adds display metadata only:
 `{ "schemaVersion": 1, "clients": { "<id>": { "name": "…", "productionUrl": "https://…", "healthUrl": "https://…" } } }`.
 URLs must be public `https` (no credentials, IPs, localhost, `.local`, `.internal`).
 

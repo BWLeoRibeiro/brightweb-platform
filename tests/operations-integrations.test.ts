@@ -53,8 +53,8 @@ test("portfolio maps registry policy and rejects unsafe metadata", () => {
 test("GitHub reader only sends GET and never leaks the token in errors", async () => {
   const methods: string[] = [];
   const gh = createReadOnlyGitHub({
-    token: "ghs_SECRET123",
-    fetchImpl: async (_url, init) => { methods.push(String(init?.method)); throw new Error("connect failed with ghs_SECRET123"); },
+    token: "SECRET",
+    fetchImpl: async (_url, init) => { methods.push(String(init?.method)); throw new Error("connect failed with SECRET"); },
   });
   await assert.rejects(gh.reviewState("acme/app", 3), (error: unknown) => {
     assert.ok(error instanceof GitHubReadError);

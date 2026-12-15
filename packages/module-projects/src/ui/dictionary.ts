@@ -434,7 +434,7 @@ export const defaultProjectsUiDictionary = {
     discardDescription: "As alterações que fez ainda não foram guardadas. Se sair agora, perde-as.",
     continueEditing: "Continuar a editar",
     discard: "Descartar",
-    scopeLabels: { admin: "BeGreen admin", staff: "BeGreen staff", organizationAdmin: "Org admin", organizationMember: "Org membro" },
+    scopeLabels: { admin: "Admin interno", staff: "Equipa interna", organizationAdmin: "Org admin", organizationMember: "Org membro" },
   },
   links: {
     kinds: { doc: "Documento", sheet: "Folha", drive: "Drive", other: "Link" },

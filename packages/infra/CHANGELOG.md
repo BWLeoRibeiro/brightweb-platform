@@ -28,7 +28,7 @@
 
 ### Minor Changes
 
-- 10ae6b6: Close the scaffold gaps found while adopting the CLI for MQ Consulting.
+- 10ae6b6: Close the scaffold gaps found during CLI adoption.
 
   **theme** — the 14 `portal-*` typography utilities moved from
   `themes/mq-aliases.css` into `src/typography.css`. 21 source files across

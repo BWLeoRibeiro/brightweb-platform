@@ -10,12 +10,15 @@ coverage/
 *.tsbuildinfo
 apps/__smoke-*/
 supabase/.generated/
+supabase/.temp/
+distribution/operations.json
+distribution/*-status.json
 .vercel
 
 # Local environment files (never commit secrets)
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
 docs/internal/audit/
 
 # Agent skills (installed via `skills add`)

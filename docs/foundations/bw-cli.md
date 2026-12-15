@@ -67,9 +67,9 @@ Forced re-adoption reconciles the manifest while preserving existing exact-path 
 
 Use `--allow-uncursored` only to make the doctor result advisory while investigating; it does not unblock upgrades. Repeated `--owned-surface <name>` options record app-owned areas such as `shell` for doctor to report. The more precise, repeatable `--own <path>` and `--skip <path>` options acknowledge existing and missing tracked scaffold files during adoption. A path cannot be owned if it is missing or skipped if it exists.
 
-#### MQ-style legacy walkthrough
+#### Legacy portal walkthrough
 
-An MQ-style portal has its own baseline filenames and heavily customized starter files. Its migration may begin with `-- Brightweb CRM v1 baseline.` while the package also ships later CRM migrations. Run:
+A legacy portal has its own baseline filenames and heavily customized starter files. Its migration may begin with `-- Brightweb CRM v1 baseline.` while the package also ships later CRM migrations. Run:
 
 ```bash
 bw adopt --dry-run --owned-surface shell

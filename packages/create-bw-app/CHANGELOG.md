@@ -363,7 +363,7 @@
 
 ### Minor Changes
 
-- 10ae6b6: Close the scaffold gaps found while adopting the CLI for MQ Consulting.
+- 10ae6b6: Close the scaffold gaps found during CLI adoption.
 
   **theme** — the 14 `portal-*` typography utilities moved from
   `themes/mq-aliases.css` into `src/typography.css`. 21 source files across
@@ -558,7 +558,7 @@
 ### Minor Changes
 
 - 7527b84: Stop generating `.env.local` in platform app scaffolds and keep `.env.example` as the single generated environment template. Update the generated starter copy and docs to instruct developers to copy `.env.example` to `.env.local` when they need local credentials or overrides.
-- 7527b84: Refresh the Brightweb database scaffold to use a clean v1 module baseline instead of carrying legacy transitional migration history. Remove BeGreen-specific database references from the generated platform surfaces and align the repo docs with Brightweb-owned forward migration history.
+- 7527b84: Refresh the Brightweb database scaffold to use a clean v1 module baseline instead of carrying legacy transitional migration history. Remove client-specific database references from the generated platform surfaces and align the repo docs with Brightweb-owned forward migration history.
 
 ## 0.7.0
 

@@ -15,7 +15,7 @@ export const PROFILE_ID = "22222222-2222-4222-8222-222222222222";
 export const SECOND_PROFILE_ID = "22222222-2222-4222-8222-222222222223";
 export const ORG_ID = "33333333-3333-4333-8333-333333333333";
 export const USER_EMAIL = "smoke@example.com";
-export const USER_PASSWORD = "Smoke-Test-1234";
+export const USER_PASSWORD = crypto.randomUUID();
 
 const DAY_IN_MS = 24 * 60 * 60 * 1000;
 const now = Date.now();

@@ -297,7 +297,7 @@ export async function listOrgAdminProjectsByProfile(
   options?: { limit?: number; skipAdminRoleCheck?: boolean },
 ): Promise<ProjectListItem[]> {
   const limit = typeof options?.limit === "number" && options.limit > 0 ? options.limit : 20;
-  let isBegreenAdmin = false;
+  let isInternalAdmin = false;
 
   if (!options?.skipAdminRoleCheck) {
     const { data: internalAssignments, error: internalAssignmentsError } = await supabase
@@ -307,13 +307,13 @@ export async function listOrgAdminProjectsByProfile(
       .eq("role_code", "admin");
 
     if (internalAssignmentsError) throw new Error(internalAssignmentsError.message);
-    isBegreenAdmin = (internalAssignments ?? []).some((row) => row.role_code === "admin");
+    isInternalAdmin = (internalAssignments ?? []).some((row) => row.role_code === "admin");
   }
 
   let data: unknown[] | null = null;
   let error: { message: string } | null = null;
 
-  if (isBegreenAdmin) {
+  if (isInternalAdmin) {
     ({ data, error } = await supabase
       .from("projects")
       .select(PROJECT_SELECT_COLUMNS)

@@ -51,6 +51,6 @@ These are environment/control-plane validations rather than remaining platform s
 4. GitHub scheduler secrets and recent successful cron/worker runs.
 5. Vercel preview/production environment alignment and post-deploy canary checks.
 6. A real 10,000+ recipient load run with fake delivery, explicit thresholds, and guaranteed cleanup.
-7. Candidate-package adoption and browser screenshots in BeGreen, MQ, and any other independent consumers.
+7. Candidate-package adoption and browser screenshots in independent consumer applications.
 
 Do not run those checks against customer production data or send real campaign email merely to satisfy the audit.

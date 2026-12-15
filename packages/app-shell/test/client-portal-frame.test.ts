@@ -13,7 +13,7 @@ function visibleSpans(node: ReactNode): ReactNode[] {
   return visibleSpans(node.props.children);
 }
 
-for (const companyName of ["MQ Consulting", "BeGreen", "BrightWeb"]) {
+for (const companyName of ["Example Consulting", "Example", "BrightWeb"]) {
   test(`client portal renders ${companyName} as its visible company title`, () => {
     const logo = { src: "/brand/logo.svg", width: 64, height: 64 };
     const frame = ClientPortalFrame({

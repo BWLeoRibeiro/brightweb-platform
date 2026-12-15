@@ -29,10 +29,10 @@ test("client header retains the configured BrightWeb brand", () => {
 });
 
 test("client header renders the app brand consistently with its logo and accessible name", () => {
-  const html = render(brand("BeGreen Consulting"));
-  assert.match(html, />BeGreen Consulting<\/span>/);
-  assert.match(html, /alt="BeGreen Consulting"/);
-  assert.match(html, /aria-label="BeGreen Consulting — início"/);
+  const html = render(brand("Example Consulting"));
+  assert.match(html, />Example Consulting<\/span>/);
+  assert.match(html, /alt="Example Consulting"/);
+  assert.match(html, /aria-label="Example Consulting — início"/);
   assert.doesNotMatch(html, />BrightWeb<\/span>/);
 });
 
@@ -49,7 +49,7 @@ test("configured client brand names render as escaped text", () => {
 });
 
 test("custom branding retains client-only navigation and account links", () => {
-  const html = render(brand("BeGreen Consulting"));
+  const html = render(brand("Example Consulting"));
   for (const href of ["/account", "/account/projetos", "/account/perfil"]) {
     assert.ok(html.includes(`href="${href}"`));
   }

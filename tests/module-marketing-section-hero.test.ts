@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { StrategyScreen } from "../packages/module-marketing/src/social-media/strategy-screens.tsx";
 
-// A second client's cadence must not inherit BeGreen's weekly/Insight model.
+// Each plan supplies its own editorial cadence.
 const basePlan = { title: "Library", period: "2027", sections: [], types: {}, events: [] };
 const editorial = {
   eyebrow: "Publication approach", title: "Two stories each quarter.", titleAccent: "One annual report.",
@@ -17,7 +17,7 @@ test("editorial hero renders the client headline and accent with one heading", (
   assert.equal((header.match(/<h2\b/g) ?? []).length, 1);
   assert.ok(header.includes("Two stories each quarter.<br/><span>One annual report.</span>"));
   assert.ok(header.includes(editorial.introduction));
-  for (const leaked of ["BeGreen", "Insight", "PPWR", "Um tema, quatro", "Até dezembro"]) assert.ok(!html.includes(leaked));
+  for (const leaked of ["Example Consulting", "Insight", "PPWR", "Um tema, quatro", "Até dezembro"]) assert.ok(!html.includes(leaked));
   assert.equal((html.match(/<section\b/g) ?? []).length, 1, "missing optional editorial sections leave no empty headings");
 });
 

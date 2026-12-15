@@ -17,13 +17,14 @@ type PreviewItem = TransactionalEmail & {
 };
 
 const authTemplates = createAuthEmailTemplates(brand);
+const exampleOrganization = "Example Consulting, Lda";
 
 function withPreviewValues(email: TransactionalEmail): TransactionalEmail {
   const values: Record<string, string> = {
-    "{{ .ConfirmationURL }}": "https://portal.begreen.com.pt/auth/confirmacao-exemplo",
-    "{{ .Email }}": "ana@exemplo.pt",
-    "{{ .NewEmail }}": "ana.novo@exemplo.pt",
-    "{{ .OldEmail }}": "ana.antigo@exemplo.pt",
+    "{{ .ConfirmationURL }}": `${brand.portalUrl}/auth/confirmacao-exemplo`,
+    "{{ .Email }}": "ana@example.com",
+    "{{ .NewEmail }}": "ana.novo@example.com",
+    "{{ .OldEmail }}": "ana.antigo@example.com",
     "{{ .Phone }}": "+351 912 345 678",
     "{{ .Token }}": "482 917",
   };
@@ -40,22 +41,22 @@ const previews: PreviewItem[] = [
     description: "Novo administrador ou colaborador",
     provider: "BW Platform",
     status: "active",
-    subject: "BeGreen Consulting: convite para aceder ao portal",
+    subject: `${brand.brandName}: convite para aceder ao portal`,
     ...buildInvitationEmail({
       ...brand,
       logoAlt: brand.brandName,
-      preheader: "Foi convidado para colaborar no Portal BeGreen Consulting.",
+      preheader: `Foi convidado para colaborar no Portal ${brand.brandName}.`,
       eyebrow: "Convite para o portal",
       title: "O seu acesso começa aqui",
-      introduction: "Foi convidado para colaborar no Portal BeGreen Consulting. Confirme o convite para criar a sua conta e entrar no portal.",
+      introduction: `Foi convidado para colaborar no Portal ${brand.brandName}. Confirme o convite para criar a sua conta e entrar no portal.`,
       details: [
         { label: "Perfil atribuído", value: "Colaborador" },
         { label: "Acesso", value: "Portal completo" },
       ],
       actionLabel: "Aceitar convite",
-      actionUrl: "https://portal.begreen.com.pt/admin-invite/exemplo",
+      actionUrl: `${brand.portalUrl}/admin-invite/exemplo`,
       expiresLabel: "24 de agosto de 2026",
-      recipientEmail: "ana@exemplo.pt",
+      recipientEmail: "ana@example.com",
     }),
   },
   {
@@ -64,22 +65,22 @@ const previews: PreviewItem[] = [
     description: "Novo membro ou administrador",
     provider: "BW Platform",
     status: "active",
-    subject: "BeGreen Consulting: convite para Begreen Consulting, Lda",
+    subject: `${brand.brandName}: convite para ${exampleOrganization}`,
     ...buildInvitationEmail({
       ...brand,
       logoAlt: brand.brandName,
-      preheader: "Foi convidado para colaborar com a organização Begreen Consulting, Lda.",
+      preheader: `Foi convidado para colaborar com a organização ${exampleOrganization}.`,
       eyebrow: "Convite para uma organização",
       title: "Há uma equipa à sua espera",
-      introduction: "Aceite o convite para colaborar com Begreen Consulting, Lda através do Portal BeGreen Consulting.",
+      introduction: `Aceite o convite para colaborar com ${exampleOrganization} através do Portal ${brand.brandName}.`,
       details: [
-        { label: "Organização", value: "Begreen Consulting, Lda" },
+        { label: "Organização", value: exampleOrganization },
         { label: "Nível de acesso", value: "Membro" },
       ],
       actionLabel: "Aceitar convite",
-      actionUrl: "https://portal.begreen.com.pt/invite/exemplo",
+      actionUrl: `${brand.portalUrl}/invite/exemplo`,
       expiresLabel: "24 de agosto de 2026",
-      recipientEmail: "joao@exemplo.pt",
+      recipientEmail: "joao@example.com",
     }),
   },
   {
