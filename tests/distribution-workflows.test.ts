@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { packageNames, publisher } from "../scripts/publication.mjs";
 import os from "node:os";
 import fs from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -11,7 +13,6 @@ const { load } = createRequire(path.join(REPO_ROOT, "packages/create-bw-app/pack
 const read = async (file: string) => load(await fs.readFile(path.join(REPO_ROOT, file), "utf8")) as any;
 
 const release = await read(".github/workflows/release.yml");
-const distribute = await read(".github/workflows/distribute-release.yml");
 const client = await read(".github/workflows/client-upgrade.yml");
 const caller = await read("distribution/client-caller.yml");
 
@@ -28,13 +29,18 @@ function assertNoInterpolatedRunScripts(workflow: any, label: string) {
   }
 }
 
-test("release records a publication only when Changesets actually published", () => {
+test("release evidence requires fresh Changesets publication or a checked same-run checkpoint", () => {
   const all = steps(release);
   const changesets = all.find((step: any) => step.with?.publish === "pnpm release:publish");
   assert.equal(changesets.id, "changesets");
   const record = all.filter((step: any) => /publication/i.test(step.name ?? ""));
   assert.equal(record.length, 2);
-  for (const step of record) assert.equal(step.if, "steps.changesets.outputs.published == 'true'");
+  for (const name of ["Create release PR or publish", "Upload publication record"]) assert.ok(all.some((step: any) => step.name === name));
+  assert.equal(record[0].if, "steps.changesets.outputs.published == 'true' || steps.prior.outputs.recover == 'true'");
+  assert.equal(record[1].if, "steps.record.outcome == 'success'");
+  assert.equal(changesets.if, "steps.prior.outputs.recover != 'true'");
+  const checkpoint = all.find((s: any) => s.with?.name === "bw-publish-checkpoint");
+  assert.equal(checkpoint.if, "steps.changesets.outputs.published == 'true'");
   assert.ok(all.indexOf(record[0]) > all.indexOf(changesets));
   assertNoInterpolatedRunScripts(release, "release");
 });
@@ -57,9 +63,14 @@ test("only the approval-gated publishing job can mint OIDC tokens", () => {
   assert.equal(pr.env?.GITHUB_TOKEN, undefined);
   assert.equal(version.steps.find((step: any) => step.id === "gate").if, "steps.version.outputs.hasChangesets == 'false'");
   assert.equal(publish.needs, "version");
-  assert.equal(publish.if, "needs.version.outputs.publish == 'true'");
+  assert.ok(publish.if.endsWith("needs.version.outputs.publish == 'true'"));
   assert.equal(publish.environment, "npm-publish");
   assert.equal(publish.permissions["id-token"], "write");
+  assert.equal(publish.permissions["attestations"], "write");
+  assert.equal(version.permissions["attestations"], undefined);
+  const attest = publish.steps.find((step: any) => step.uses?.startsWith("actions/attest@"));
+  assert.equal(attest.if, "steps.record.outcome == 'success'");
+  assert.match(attest.with["subject-path"], /brightweb-publication\/publication.json$/);
   assert.equal(publish.permissions["pull-requests"], undefined);
   const publishAction = publish.steps.find((step: any) => step.id === "changesets");
   assert.equal(publishAction.uses, "changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d");
@@ -72,12 +83,9 @@ test("release workflow disables package-manager caching and scopes the optional 
     assert.equal(setupNode.with["package-manager-cache"], false, `release.yml:${jobName} must disable package-manager-cache`);
     assert.equal(setupNode.with.cache, undefined, `release.yml:${jobName} must not enable pnpm cache`);
   }
-  for (const [label, wf] of [["distribute-release.yml", distribute], ["client-upgrade.yml", client]] as const) {
-    for (const step of steps(wf).filter((s: any) => s.uses?.startsWith("actions/setup-node@"))) {
-      assert.equal(step.with["package-manager-cache"], false, `${label} must disable package-manager-cache`);
-      assert.equal(step.with.cache, undefined, `${label} must not enable cache`);
-    }
-  }
+  const clientNode = steps(client).find((step: any) => step.uses?.startsWith("actions/setup-node@"));
+  assert.equal(clientNode.with["package-manager-cache"], false);
+  assert.equal(clientNode.with.cache, undefined);
 
   const versionSteps = release.jobs.version.steps;
   const verifyIndex = versionSteps.findIndex((step: any) => step.name === "Verify successful CI commit is current main");
@@ -94,6 +102,34 @@ test("release workflow disables package-manager caching and scopes the optional 
   assert.equal(tokenStep.with["permission-id-token"], undefined);
 });
 
+test("both write jobs require the same publisher before any steps can run", () => {
+  const identity = [
+    `github.repository == '${publisher.repository}'`,
+    `github.repository_id == '${publisher.repositoryId}'`,
+    `github.repository_owner_id == '${publisher.ownerId}'`,
+  ];
+  for (const job of [release.jobs.version, release.jobs.release]) {
+    assert.deepEqual(job.if.split(" && ").slice(0, 3), identity);
+    assert.ok(!job.if.includes("||"));
+  }
+  assert.ok(release.jobs.version.if.includes(`github.event.workflow_run.workflow_id == ${publisher.ciWorkflowId}`));
+});
+
+test("npm metadata, reusable workflow and pinned verifier agree on the publisher", async () => {
+  for (const name of packageNames) {
+    const file = path.join(REPO_ROOT, "packages", name.split("/").at(-1)!, "package.json");
+    const manifest = JSON.parse(await fs.readFile(file, "utf8"));
+    assert.equal(manifest.name, name);
+    assert.equal(manifest.repository.url, `git+https://github.com/${publisher.repository}.git`);
+  }
+  assert.equal(caller.jobs.upgrade.uses, `${publisher.repository}/.github/workflows/client-upgrade.yml@<PLATFORM_SHA>`);
+  const verify = client.jobs.prepare.steps.find((s: any) => s.name === "Verify approved publisher and package bytes");
+  const source = await fs.readFile(path.join(REPO_ROOT, "scripts/publication.mjs"));
+  const digest = createHash("sha256").update(source).digest("hex");
+  assert.ok(verify.run.includes(`https://raw.githubusercontent.com/${publisher.repository}/$sha/scripts/publication.mjs`));
+  assert.ok(verify.run.includes(`${digest}  publication.mjs`));
+});
+
 test("publication requires an exact SHA, protected environment, recorded approval and current main", async (t) => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "bw-approval-"));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
@@ -101,7 +137,7 @@ test("publication requires an exact SHA, protected environment, recorded approva
   const output = path.join(dir, "output");
   const environment = { protection_rules: [{ type: "required_reviewers", reviewers: [{ type: "User" }] }] };
   const reviewed = [{ state: "approved", environments: [{ name: "npm-publish" }] }];
-  const run = async (script: string, response: unknown, approved = sha, remote = sha) => {
+  const run = async (script: string, response: unknown, approved = sha, remote = sha, owner = "187354407") => {
     await fs.writeFile(output, "");
     const result = spawnSync("bash", ["-ec", `
       gh() { printf '%s' "$RESPONSE"; }
@@ -117,9 +153,9 @@ test("publication requires an exact SHA, protected environment, recorded approva
     `], {
       cwd: dir,
       env: {
-        PATH: process.env.PATH, CI_HEAD_SHA: sha, APPROVED_SHA: approved, REMOTE: remote,
+        PATH: process.env.PATH, CI_HEAD_SHA: sha, GITHUB_SHA: sha, GITHUB_REPOSITORY_ID: "1178055363", APPROVED_SHA: approved, REMOTE: remote,
         GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: path.join(dir, "summary"),
-        RESPONSE: JSON.stringify(response), GITHUB_REPOSITORY: "example/platform", GITHUB_RUN_ID: "1",
+        RESPONSE: JSON.stringify(response), GITHUB_REPOSITORY: "BWLeoRibeiro/brightweb-platform", GITHUB_REPOSITORY_OWNER_ID: owner, GITHUB_RUN_ID: "1",
       },
     });
     return { status: result.status, output: (await fs.readFile(output, "utf8")).trim() };
@@ -141,72 +177,8 @@ test("publication requires an exact SHA, protected environment, recorded approva
   const recheck = publish[publish.findIndex((s: any) => s.id === "changesets") - 1].run;
   assert.notEqual((await run(recheck, null, sha, "b".repeat(40))).status, 0);
   assert.notEqual((await run(recheck, null, "")).status, 0);
+  assert.notEqual((await run(recheck, null, sha, sha, "42")).status, 0);
   assert.equal((await run(recheck, null)).status, 0);
-});
-
-test("distribution ignores a version-only run and rejects a failed publishing job", async (t) => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "bw-release-jobs-"));
-  t.after(() => fs.rm(dir, { recursive: true, force: true }));
-  const output = path.join(dir, "output");
-  const repository = { full_name: "example/platform" };
-  const run = { path: ".github/workflows/release.yml", status: "completed", head_branch: "main", repository, head_repository: repository };
-  const resolve = distribute.jobs.distribute.steps.find((s: any) => s.id === "release");
-  for (const conclusion of ["skipped", "failure"]) {
-    await fs.writeFile(output, "");
-    const jobs = [{ name: "version", conclusion: "success" }, { name: "release", conclusion }];
-    const result = spawnSync("bash", ["-c", `
-      gh() {
-        case "$2" in
-          */runs/1) echo "$RUN" ;;
-          */runs/1/jobs*) echo "$JOBS" ;;
-          *) exit 2 ;;
-        esac
-      }
-      ${resolve.run}
-    `], {
-      cwd: dir,
-      env: {
-        PATH: process.env.PATH, TRIGGER_RUN_ID: "1", REPOSITORY: repository.full_name, RUNNER_TEMP: dir,
-        GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: path.join(dir, "summary"),
-        RUN: JSON.stringify(run), JOBS: JSON.stringify({ jobs }),
-      },
-    });
-    assert.equal(result.status, conclusion === "skipped" ? 0 : 1);
-    assert.equal((await fs.readFile(output, "utf8")).trim(), conclusion === "skipped" ? "published=false" : "");
-  }
-});
-
-test("distribution is inert by default and holds only read permissions plus a dispatch-only app token", () => {
-  assert.deepEqual(distribute.permissions, { contents: "read", actions: "read" });
-  assert.deepEqual(distribute.on.workflow_run.workflows, ["Release Packages"]);
-  assert.deepEqual(distribute.on.workflow_run.branches, ["main"]);
-  assert.equal(distribute.on.workflow_dispatch.inputs.dry_run.default, true);
-  assert.equal(distribute.concurrency["cancel-in-progress"], false);
-  const job = distribute.jobs.distribute;
-  assert.match(job.if, /github\.event\.repository\.private == true &&/);
-  assert.match(job.if, /vars\.BW_DISTRIBUTION_ENABLED == 'true'/);
-  assert.match(job.if, /workflow_run\.conclusion == 'success'/);
-  assert.match(job.if, /head_repository\.full_name == github\.repository/);
-  assert.match(job.if, /github\.ref == 'refs\/heads\/main'/, "feature branches cannot reach the dispatch environment");
-  const resolve = job.steps.find((step: any) => step.id === "release");
-  assert.match(resolve.run, /\.path == "\.github\/workflows\/release\.yml"/, "manual retries are tied to a real release run");
-  assert.match(resolve.run, /DISTRIBUTION_MODE" == "live"/, "live dispatch needs an explicit mode variable");
-  assert.match(resolve.run, /select\(\.name == "Create release PR or publish"\) \| \.conclusion\] == \["success"\]/, "publication step itself succeeded");
-  assert.match(resolve.run, /\.path == "\.github\/workflows\/distribute-release\.yml"/, "previous status comes from a real distribution run");
-  const stepNames = release.jobs.release.steps.map((step: any) => step.name);
-  for (const name of ["Create release PR or publish", "Upload publication record"]) assert.ok(stepNames.includes(name), `release.yml still has step "${name}"`);
-  const token = job.steps.find((step: any) => step.uses?.startsWith("actions/create-github-app-token"));
-  const permissions = Object.keys(token.with).filter((key) => key.startsWith("permission-"));
-  assert.deepEqual(permissions, ["permission-actions"]);
-  assert.equal(token.with["permission-actions"], "write");
-  assert.ok(token.with.repositories, "token is scoped to enrolled repositories");
-  assert.match(token.if, /dry_run == 'false'/);
-  const checkout = job.steps.find((step: any) => step.uses?.startsWith("actions/checkout"));
-  assert.equal(checkout.with["persist-credentials"], false);
-  const rollout = job.steps.find((step: any) => /roll out/.test(step.name));
-  assert.match(rollout.run, /distribute\.mjs/);
-  assert.ok(job.steps.indexOf(rollout) > job.steps.findIndex((step: any) => /Cross-check/.test(step.name)));
-  assertNoInterpolatedRunScripts(distribute, "distribute");
 });
 
 test("client upgrade keeps the write token away from package code", () => {
@@ -254,7 +226,11 @@ test("client upgrade captures the patch before checks and re-checks paths from t
   assert.ok(at(/Capture upgrade patch/) < at(/Typecheck/), "checks cannot add files to the commit");
   assert.ok(at(/Upload upgrade patch/) < at(/Typecheck/));
   const upgrade = prepare.steps[at(/exact release set/)];
-  assert.match(upgrade.run, /create-bw-app@\$CLI_VERSION/);
+  assert.ok(at(/Verify approved publisher/) < at(/Checkout/));
+  assert.ok(at(/Install only the authenticated CLI/) < at(/Install current/));
+  assert.ok(at(/Check installed BrightWeb contents/) < at(/Capture upgrade patch/));
+  assert.match(prepare.steps[at(/Install only the authenticated CLI/)].run, /bw-archives\/create-bw-app\.tgz/);
+  assert.doesNotMatch(upgrade.run, /npm install/);
   assert.match(upgrade.run, /--release-set/);
   assert.doesNotMatch(upgrade.run, /latest|--refresh-starters|--include-destructive|--through-migration|--allow-stale-fallback/);
   const paths = client.jobs.publish.steps.find((step: any) => /check paths/.test(step.name));
@@ -330,7 +306,7 @@ test("client input validation recomputes the release id and rejects unsafe input
 
 test("client caller template forwards dispatcher inputs and names runs for correlation", () => {
   assert.equal(caller["run-name"], "bw-upgrade ${{ inputs.distribution_id }}");
-  assert.deepEqual(Object.keys(caller.on.workflow_dispatch.inputs).sort(), ["app_directory", "auto_merge", "distribution_id", "release_set"]);
+  assert.deepEqual(Object.keys(caller.on.workflow_dispatch.inputs).sort(), ["app_directory", "auto_merge", "distribution_id", "publication", "release_set"]);
   assert.deepEqual(caller.permissions, client.jobs.prepare.permissions);
   assert.match(caller.jobs.upgrade.uses, /client-upgrade\.yml@<PLATFORM_SHA>$/);
   assert.equal(caller.jobs.upgrade.if, undefined, "a branch mismatch must fail the run rather than skipping the only job");
@@ -370,7 +346,6 @@ test("client upgrade selects the nearest lockfile and runs the release CLI with 
   const bin = path.join(root, "cli/node_modules/create-bw-app/bin");
   await fs.mkdir(bin, { recursive: true });
   await fs.writeFile(path.join(bin, "bw.mjs"), "console.log(JSON.stringify(process.argv.slice(2)))");
-  await fs.writeFile(path.join(root, "npm"), '#!/bin/bash\n[[ "$1" == install && "$3" == "$RUNNER_TEMP/cli" && "${!#}" == create-bw-app@1.2.3 ]]\n', { mode: 0o755 });
   const upgrade = client.jobs.prepare.steps.find((step: any) => /exact release set/.test(step.name));
   for (const manager of ["npm", "pnpm"]) {
     const args = execFileSync("bash", ["-c", upgrade.run], {
@@ -403,4 +378,44 @@ test("client verification handles hoisted packages with private manifests and re
   const stale = run();
   assert.notEqual(stale.status, 0);
   assert.match(stale.stderr, /resolved to 1\.2\.2/);
+});
+
+test("recovery accepts only a matching checkpoint and never retries a mismatched release", async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "bw-recovery-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const prior = release.jobs.release.steps.find((s: any) => s.id === "prior");
+  const file = path.join(dir, "output");
+  await fs.writeFile(path.join(dir, "brightweb-release.json"), "{}");
+  for (const [sha, set, success] of [["a", "{}", true], ["b", "{}", false], ["a", "[]", false]] as const) {
+    await fs.writeFile(file, "");
+    const result = spawnSync("bash", ["-c", `
+      gh() {
+        if [[ "$1" == api ]]; then
+          echo '{"total_count":1,"artifacts":[{"name":"bw-publish-checkpoint"}]}'
+        else
+          [[ "$1 $2 $3" == "run download 42" ]] || return 1
+          mkdir -p "$RUNNER_TEMP/brightweb-publication"
+          echo "$SHA" > "$RUNNER_TEMP/brightweb-publication/release-sha"
+          printf '%s' "$SET" > "$RUNNER_TEMP/brightweb-publication/release-set.json"
+        fi
+      }
+      ${prior.run}
+    `], { cwd: dir, env: { PATH: process.env.PATH, CI_HEAD_SHA: "a", SHA: sha, SET: set, RUNNER_TEMP: dir, GITHUB_REPOSITORY: "example/platform", GITHUB_RUN_ID: "42", GITHUB_OUTPUT: file } });
+    assert.equal(result.status === 0, success);
+    assert.equal((await fs.readFile(file, "utf8")).trim(), success ? "recover=true" : "");
+  }
+});
+
+test("client verifier is hash-pinned and rejects missing approval before retrieving code", async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "bw-trust-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const step = client.jobs.prepare.steps.find((s: any) => /Verify approved publisher/.test(s.name));
+  assert.equal(step.env.BW_APPROVED_PUBLICATION_SHA256, "${{ vars.BW_APPROVED_PUBLICATION_SHA256 }}");
+  const record = JSON.stringify({ commit: "a".repeat(40) });
+  for (const approval of ["", "b".repeat(64), createHash("sha256").update(record).digest("hex")]) {
+    const result = spawnSync("bash", ["-c", `curl() { echo fetched; echo 'throw Error()' > publication.mjs; }\n${step.run}`],
+      { cwd: dir, encoding: "utf8", env: { PATH: process.env.PATH, PUBLICATION: record, BW_APPROVED_PUBLICATION_SHA256: approval } });
+    assert.notEqual(result.status, 0);
+    assert.equal(result.stdout.includes("fetched"), approval !== "" && approval !== "b".repeat(64), result.stderr);
+  }
 });

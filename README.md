@@ -2,6 +2,14 @@
 
 BrightWeb's platform source monorepo. This repo owns the shared packages, the scaffold generator, the internal smoke apps, and the shared Supabase module sources used by generated client projects.
 
+## Licensing and client ownership
+
+The ten `@brightweblabs` packages and `create-bw-app` are MIT licensed. You can use them commercially, modify them and distribute them with the required notices. The [license](LICENSE) defines the covered paths. See the [UI](packages/ui/LICENSE) and [CLI](packages/create-bw-app/LICENSE) notices for adapted components.
+
+Generated apps carry [BRIGHTWEB-NOTICES.md](packages/create-bw-app/template/BRIGHTWEB-NOTICES.md). Keep the applicable notices when distributing the supplied code. Your application can have its own license. For earlier releases, retain the applicable notices from this repository alongside the corresponding code. Replace starter branding with your own before launch. The code license grants no trademark rights or endorsement.
+
+The public packages include security fixes and shared migrations. They must build and run without Operations access, a paid extension or a BrightWeb subscription. Operations and internal distribution tooling are outside the MIT grant. See [Contributing](CONTRIBUTING.md) for the boundary between common features and separately licensed work.
+
 ## Workspace map
 
 - `apps/platform-preview`: internal smoke app for validating package integration, not the source of truth for generated projects

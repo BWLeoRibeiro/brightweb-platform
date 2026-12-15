@@ -303,6 +303,9 @@ async function assertCandidateEdges(candidateRoot, versions) {
 }
 
 export async function assertPackedEdges(tarballs, versions) {
+  const rootLicense = await fs.readFile(path.join(repoRoot, "LICENSE"), "utf8");
+  const projectLicense = rootLicense.match(/^MIT License\n[\s\S]+/m)?.[0];
+  if (!projectLicense) throw new Error("Missing MIT terms in the repository license.");
   const seenPackages = new Set();
   for (const tarball of tarballs) {
     const result = await run("tar", ["-xOf", tarball, "package/package.json"], { quiet: true });
@@ -312,6 +315,11 @@ export async function assertPackedEdges(tarballs, versions) {
     }
     if (manifest.version !== versions[manifest.name]) {
       throw new Error(`Packed ${manifest.name} version ${manifest.version} does not match expected ${versions[manifest.name]}.`);
+    }
+    const license = await run("tar", ["-xOf", tarball, "package/LICENSE"], { quiet: true });
+    const expected = await fs.readFile(path.join(packageDirectory(repoRoot, manifest.name), "LICENSE"), "utf8");
+    if (manifest.license !== "MIT" || !expected.startsWith(projectLicense) || license.stdout !== expected) {
+      throw new Error(`${manifest.name} must ship the project MIT license and its package notices.`);
     }
     seenPackages.add(manifest.name);
     for (const dependencyGroup of [manifest.dependencies, manifest.optionalDependencies, manifest.peerDependencies]) {
@@ -328,6 +336,14 @@ export async function assertPackedEdges(tarballs, versions) {
   }
   if (seenPackages.size !== Object.keys(versions).length) {
     throw new Error(`Packed tarball set covers ${seenPackages.size} packages, expected ${Object.keys(versions).length}.`);
+  }
+}
+
+async function assertComponentNotices(appRoot) {
+  const name = "BRIGHTWEB-NOTICES.md";
+  const expected = await fs.readFile(path.join(repoRoot, "packages/create-bw-app/template", name), "utf8");
+  if (await fs.readFile(path.join(appRoot, name), "utf8") !== expected) {
+    throw new Error("Generated application has incomplete BrightWeb notices.");
   }
 }
 
@@ -689,6 +705,7 @@ async function verifyFreshFixture({ fixture, tempRoot, registryUrl, registryEnv,
   ], { env: registryEnv });
 
   const appRoot = path.join(outputRoot, fixture.name);
+  await assertComponentNotices(appRoot);
   const generatedManifest = JSON.parse(await fs.readFile(path.join(appRoot, "package.json"), "utf8"));
   const expectedBuild = fixture.template === "site" ? "next build" : "next build --webpack";
   if (generatedManifest.scripts?.build !== expectedBuild) {
@@ -781,6 +798,9 @@ async function verifyHistoricalUpgrade({
   const candidateUpgradeEnv = {
     ...registryEnv,
     ...candidateStoreEnv,
+    // Switching stores rebuilds this disposable fixture's node_modules.
+    // The upgrade has no terminal, even when verification runs locally.
+    CI: "true",
     pnpm_config_registry: registryUrl,
   };
   const invoke = (args) => run(path.join(cliRoot, "node_modules/.bin/bw"), args, {
@@ -802,6 +822,7 @@ async function verifyHistoricalUpgrade({
     args.push("--refresh-starters");
   }
   await invoke(args);
+  await assertComponentNotices(appRoot);
   if (automated) {
     const result = JSON.parse(await fs.readFile(resultPath, "utf8"));
     if (result.status !== "upgraded" || !result.review.required || !result.migrations.appended.length) {
@@ -825,6 +846,7 @@ async function verifyHistoricalUpgrade({
   const lockPath = path.join(appRoot, "pnpm-lock.yaml");
   const lock = await fs.readFile(lockPath, "utf8");
   const second = await invoke(args);
+  await assertComponentNotices(appRoot);
   if (automated) {
     if (JSON.parse(await fs.readFile(resultPath, "utf8")).status !== "no-op") throw new Error("Release-set retry was not a no-op");
     if (await fs.readFile(lockPath, "utf8") !== lock) throw new Error("Release-set retry changed lockfile");

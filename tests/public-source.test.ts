@@ -2,30 +2,20 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import test from "node:test";
-import { forbiddenPublicPath, isPublicRegistry } from "../scripts/check-public-source.mjs";
+import { forbiddenPublicPath } from "../scripts/check-public-source.mjs";
 import { verificationReceipt } from "../scripts/verification-receipt.mjs";
 
 const { load } = createRequire(new URL("../packages/create-bw-app/package.json", import.meta.url))("js-yaml");
 const workflows = new URL("../.github/workflows/", import.meta.url);
 const workflow = (name: string) => load(readFileSync(new URL(name, workflows), "utf8"));
 
-test("the public registry accepts only the empty template", () => {
-  const empty = { schemaVersion: 1, owner: "", clients: [] };
-  assert.ok(isPublicRegistry(JSON.stringify(empty, null, 2)));
-  for (const value of [
-    { ...empty, owner: "example" }, { ...empty, clients: [{ enabled: false }] },
-    { ...empty, notes: "private" }, { ...empty, clients: null },
-  ]) assert.equal(isPublicRegistry(JSON.stringify(value)), false);
-  assert.equal(isPublicRegistry('{"schemaVersion":1,"owner":"example","owner":"","clients":[]}'), false);
-  assert.equal(isPublicRegistry("{"), false);
-});
-
 test("private files are blocked even when force-added, while example configuration remains allowed", () => {
-  for (const file of ["distribution/operations.json", "distribution/archive/status.json", ".env",
+  for (const file of ["apps/operations/app/page.tsx", "distribution/clients.json", "scripts/distribution/rollout.mjs",
+    ".github/workflows/distribute-release.yml", "distribution/operations.json", "distribution/archive/status.json", ".env",
     "supabase/clients/example/stack.json", "app/.env.production", "supabase/.temp/linked-project.json", "app/.npmrc"]) {
     assert.equal(forbiddenPublicPath(file), true, file);
   }
-  for (const file of ["distribution/clients.json", "distribution/client-caller.yml", "supabase/clients/brightweb-platform/stack.json", "app/.env.example", ".npmrc.example"]) {
+  for (const file of ["scripts/distribution/release.mjs", "distribution/client-caller.yml", "supabase/clients/brightweb-platform/stack.json", "app/.env.example", ".npmrc.example"]) {
     assert.equal(forbiddenPublicPath(file), false, file);
   }
 });
@@ -65,7 +55,6 @@ test("every required CI gate and split build dependency is enforced by the CI re
     "workspace-types",
     "workspace-tests",
     "build-preview",
-    "build-operations",
     "build-docs",
   ];
   const expectedRequired = [
@@ -78,7 +67,7 @@ test("every required CI gate and split build dependency is enforced by the CI re
     "database",
     "consumer",
   ];
-  assert.equal(expectedRequired.length, 16);
+  assert.equal(expectedRequired.length, 15);
 
   const needsOf = (name: string) => [jobs[name]?.needs].flat().filter(Boolean);
   assert.deepEqual(needsOf("build-preflight"), ["public-source"]);

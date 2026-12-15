@@ -163,9 +163,9 @@ export async function verifyPublication({
     }
     if (body?.name !== name) failures.push({ name, version, reason: `registry returned name ${JSON.stringify(body?.name)}` });
     else if (body.version !== version) failures.push({ name, version, reason: `registry returned version ${JSON.stringify(body.version)}` });
-    else if (typeof body.dist?.integrity !== "string" || !body.dist.integrity.startsWith("sha512-")) {
+    else if (typeof body.dist?.integrity !== "string" || !/^sha512-[A-Za-z0-9+/]{85}[AQgw]==$/.test(body.dist.integrity)) {
       failures.push({ name, version, reason: "missing sha512 dist.integrity" });
-    } else if (provenance.has(name) && !body.dist.attestations?.provenance) {
+    } else if (provenance.has(name) && body.dist.attestations?.provenance?.predicateType !== "https://slsa.dev/provenance/v1") {
       failures.push({ name, version, reason: "missing npm provenance attestation" });
     }
   }

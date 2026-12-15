@@ -8,5 +8,4 @@ Use these pages when you are changing release tooling, the scaffold CLI, or work
 
 - [Create BrightWebLabs CLI](./create-bw-app-cli.md)
 - [npm Publishing Setup](./npm-publishing.md)
-- [Automated Client Distribution](./client-distribution.md)
-- [BrightWeb Operations App](./operations-app.md)
+- [Client upgrade contract](./client-distribution.md)

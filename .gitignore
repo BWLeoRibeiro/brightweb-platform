@@ -11,8 +11,9 @@ coverage/
 apps/__smoke-*/
 supabase/.generated/
 supabase/.temp/
-distribution/operations.json
-distribution/*-status.json
+apps/operations/
+distribution/*
+!distribution/client-caller.yml
 .vercel
 
 # Local environment files (never commit secrets)

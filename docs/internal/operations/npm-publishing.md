@@ -56,3 +56,11 @@ The release command is `pnpm release:publish`; running it is a publication actio
 Public npm publishing is separate from GitHub visibility. A public GitHub repo does not automatically grant ownership of the `@brightweblabs` npm scope or the unscoped `create-bw-app` package name.
 
 The retired marketing core stub was never a runtime dependency. The current `@brightweblabs/module-marketing` package is the supported Marketing runtime and follows the same Changesets release flow as the other scoped packages.
+
+## Changing the GitHub owner
+
+1. Freeze publishing and managed delivery. Clear release approvals, cancel pending runs, disable dispatch and confirm the protected default branch contains the owner checks before transferring. Review collaborators, secrets, App installations, webhooks and deployment integrations privately. Record the repository and workflow IDs, protected branches, release environment and required checks.
+2. Verify destination ownership and repository availability. After transfer, confirm the public repository retains its numeric ID and check the new owner ID, CI and release workflow IDs, branch protections, Actions policy and environment reviewers. Verify the Version PR App is restricted to this repository. Leave publishing suspended if any check fails.
+3. Change both job guards, the pre-publish shell check, both verifier copies, the raw verifier URL and hash, the caller template and all eleven package repository URLs together. Include a patch changeset for each package. Preserve the npm scope and CLI name. Keep a single trusted owner. Check the packed manifests and test rejection of the old identity.
+4. Under separate approval replace the npm trusted publisher for every package, including the unscoped CLI. Verify the workflow filename and environment. Update Git remotes and each installed caller to the new path and reviewed full SHA. [Reusable workflows do not follow redirects](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations).
+5. Require fresh push CI and a new release approval. Verify the resulting attestation and rehearse a dry run before considering client delivery. On failure keep writes disabled, retain the last verified client lockfiles and repair the destination configuration. Do not rely on transferring back or reusing the old namespace.

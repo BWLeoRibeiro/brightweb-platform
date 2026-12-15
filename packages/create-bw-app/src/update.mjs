@@ -1,6 +1,7 @@
 import { assertMutationTargets } from "./mutation-paths.mjs";
 import { MANAGED_PLATFORM_FILES, MANAGED_SITE_FILES, MODULE_SELECTED_FILES, isAppOwnedSeed } from "./file-policy.mjs";
 import fs from "node:fs/promises";
+import { planNotice } from "./notices.mjs";
 import semver from "semver";
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
@@ -434,6 +435,7 @@ function renderPlanSummary(plan, options = {}) {
 
   lines.push("");
 
+  if (plan.noticeMessage) lines.push(plan.noticeMessage, "");
   if (plan.configFilesToWrite.length > 0) {
     lines.push("Config files to rewrite:");
     for (const relativePath of plan.configFilesToWrite) {
@@ -588,6 +590,8 @@ export async function buildBrightwebAppUpdatePlan(argvOptions = {}, runtimeOptio
   });
 
   const fileWrites = [];
+  const notice = appManifest ? await planNotice(targetDir) : {};
+  if (notice.write) fileWrites.push(notice.write);
   if (packageJsonUpdate.changed) {
     fileWrites.push({
       relativePath: "package.json",
@@ -686,6 +690,7 @@ export async function buildBrightwebAppUpdatePlan(argvOptions = {}, runtimeOptio
     packageManager,
     manifest,
     installedModules,
+    noticeMessage: notice.message,
     installedBrightwebPackages: Array.from(installedBrightwebPackagesMap.keys()).sort(),
     targetVersions: canonicalVersions,
     appManifest,
@@ -820,7 +825,7 @@ export async function updateBrightwebApp(argvOptions = {}, runtimeOptions = {}) 
 
   for (const fileWrite of plan.fileWrites) {
     await fs.mkdir(path.dirname(fileWrite.targetPath), { recursive: true });
-    await fs.writeFile(fileWrite.targetPath, fileWrite.content, "utf8");
+    await fs.writeFile(fileWrite.targetPath, fileWrite.content, { encoding: "utf8", flag: fileWrite.flag ?? "w" });
   }
 
   if (plan.appManifest) {

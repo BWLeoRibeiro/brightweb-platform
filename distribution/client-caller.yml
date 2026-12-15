@@ -3,6 +3,8 @@
 # BWLeoRibeiro/brightweb-platform (never a branch or tag).
 # Repository variable BW_UPGRADER_APP_ID and secret BW_UPGRADER_APP_PRIVATE_KEY
 # belong to this client repository's upgrader GitHub App.
+# Pin the approved publication.json SHA-256 in BW_APPROVED_PUBLICATION_SHA256.
+# Clear it to revoke authorization for subsequent runs.
 # This repository decides its own scope; the dispatcher can only narrow it:
 #   BW_UPGRADE_AUTO_MERGE     "true" lets eligible upgrades auto-merge
 #   BW_UPGRADE_APP_DIRECTORY  app directory (default "."); the dispatched
@@ -14,6 +16,10 @@ on:
   workflow_dispatch:
     inputs:
       distribution_id:
+        required: true
+        type: string
+      publication:
+        description: "Attested publication.json from the approved release"
         required: true
         type: string
       release_set:
@@ -42,6 +48,7 @@ jobs:
     with:
       distribution_id: ${{ inputs.distribution_id }}
       release_set: ${{ inputs.release_set }}
+      publication: ${{ inputs.publication }}
       app_directory: ${{ vars.BW_UPGRADE_APP_DIRECTORY || '.' }}
       auto_merge: ${{ vars.BW_UPGRADE_AUTO_MERGE == 'true' && inputs.auto_merge == 'true' && 'true' || 'false' }}
       upgrader_app_id: ${{ vars.BW_UPGRADER_APP_ID }}
