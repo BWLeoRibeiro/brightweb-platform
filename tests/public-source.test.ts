@@ -40,12 +40,28 @@ test("every external workflow action is pinned to a full commit", () => {
   }
 });
 
-test("a missing or unsuccessful public scan or admin database gate blocks the CI receipt", () => {
-  const job = workflow("ci.yml").jobs["required-verification"];
+test("every required CI gate and split build dependency is enforced by the CI receipt", () => {
+  const jobs = workflow("ci.yml").jobs;
+  const expectedRequired = [
+    "public-source",
+    "build-preflight",
+    "packed-release",
+    "verify-workspace",
+    "runtime-smoke",
+    "database-admin",
+    "database",
+    "consumer",
+  ];
+  const needsOf = (name: string) => [jobs[name]?.needs].flat().filter(Boolean);
+  assert.deepEqual(needsOf("build-preflight"), ["public-source"]);
+  assert.deepEqual(needsOf("packed-release"), ["build-preflight"]);
+  assert.deepEqual(needsOf("verify-workspace"), ["build-preflight"]);
+
+  const job = jobs["required-verification"];
   const required = job.steps.find((step: any) => step.env?.BW_REQUIRED_JOBS).env.BW_REQUIRED_JOBS.split(",");
-  assert.deepEqual(required, job.needs);
-  for (const gate of ["public-source", "database-admin"]) {
-    assert.ok(required.includes(gate));
+  assert.deepEqual(job.needs, expectedRequired);
+  assert.deepEqual(required, expectedRequired);
+  for (const gate of expectedRequired) {
     for (const result of [undefined, "failure", "skipped", "cancelled"]) {
       const results = Object.fromEntries(required.map((name: string) => [name, { result: name === gate ? result : "success" }]));
       assert.throws(() => verificationReceipt({ required, results }), /Required verification/);

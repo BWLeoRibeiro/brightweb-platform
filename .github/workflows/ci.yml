@@ -32,10 +32,10 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: bash scripts/scan-secrets.sh "$BASE_SHA"
 
-  build:
+  build-preflight:
     needs: public-source
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -93,8 +93,52 @@ jobs:
       - name: Check canonical database module bundle
         run: pnpm check:db-module-parity
 
+  packed-release:
+    needs: build-preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 10.28.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
       - name: Check packed release install
         run: pnpm check:packed-release
+
+  verify-workspace:
+    needs: build-preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 10.28.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
 
       - name: Typecheck platform
         run: pnpm lint
@@ -186,7 +230,7 @@ jobs:
 
   required-verification:
     if: always()
-    needs: [public-source, build, runtime-smoke, database-admin, database, consumer]
+    needs: [public-source, build-preflight, packed-release, verify-workspace, runtime-smoke, database-admin, database, consumer]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -195,7 +239,7 @@ jobs:
           node-version: 24
       - name: Reject incomplete verification and record tested inputs
         env:
-          BW_REQUIRED_JOBS: public-source,build,runtime-smoke,database-admin,database,consumer
+          BW_REQUIRED_JOBS: public-source,build-preflight,packed-release,verify-workspace,runtime-smoke,database-admin,database,consumer
           BW_JOB_RESULTS: ${{ toJSON(needs) }}
         run: node scripts/verification-receipt.mjs
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

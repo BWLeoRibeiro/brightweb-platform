@@ -144,7 +144,7 @@ async function migrationSnapshot(directory) {
   return Object.fromEntries(await Promise.all((await fs.readdir(directory)).sort().map(async name => [name, await fs.readFile(path.join(directory, name), "utf8")])));
 }
 
-async function verifyHistoricalUpgrade({ tempRoot, registryUrl, registryEnv, versions, layout, cliRoot }) {
+async function verifyHistoricalUpgrade({ tempRoot, registryUrl, registryEnv, versions, layout, cliRoot, pnpm11Bin }) {
   const root = path.join(tempRoot, `historical-${layout}`);
   await fs.mkdir(root);
   const fixtureRoot = path.join(repoRoot, "tests/fixtures/published-upgrade");
@@ -155,7 +155,7 @@ async function verifyHistoricalUpgrade({ tempRoot, registryUrl, registryEnv, ver
   const appRoot = path.join(root, "historical-client");
   const manifestPath = path.join(appRoot, "package.json");
   const historical = JSON.parse(await fs.readFile(manifestPath, "utf8"));
-  await run("npx", ["--yes", "pnpm@11", "install", "--frozen-lockfile", "--ignore-scripts"], {
+  await run(pnpm11Bin, ["install", "--frozen-lockfile", "--ignore-scripts"], {
     cwd: appRoot, quiet: true, env: { npm_config_registry: "https://registry.npmjs.org/" },
   });
   await assertInstalledVersions(appRoot, historical.dependencies);
@@ -231,8 +231,8 @@ async function verifyHistoricalUpgrade({ tempRoot, registryUrl, registryEnv, ver
   }
   if (!second.stdout.includes("Applied 0 managed changes, removed 0 obsolete managed files, and added 0 new migrations.")) throw new Error(`${layout}: second upgrade was not a no-op:\n${second.stdout}`);
   if (JSON.stringify(await migrationSnapshot(migrationsDir)) !== JSON.stringify(after)) throw new Error(`${layout}: retry changed migration history`);
-  await run("npx", ["--yes", "pnpm@11", "lint"], { cwd: appRoot, env: registryEnv, quiet: true });
-  await run("npx", ["--yes", "pnpm@11", "build"], { cwd: appRoot, env: registryEnv, quiet: true });
+  await run(pnpm11Bin, ["lint"], { cwd: appRoot, env: registryEnv, quiet: true });
+  await run(pnpm11Bin, ["build"], { cwd: appRoot, env: registryEnv, quiet: true });
   console.log(`Historical published 0.27.1 ${layout} migration layout: old install, candidate upgrade, customization preservation, doctor, second no-op, lint and build passed (${Object.keys(after).length - Object.keys(before).length} new migrations).`);
 }
 
@@ -326,6 +326,13 @@ async function main() {
       await run("npm", ["publish", tarball, "--registry", registryUrl, "--ignore-scripts"], { quiet: true, env: registryEnv });
     }
 
+    // Install the candidate CLI and pinned pnpm 11 once so fresh consumers,
+    // historical upgrades, and external drivers reuse the same binaries and
+    // bw upgrade does not pick up an older consumer's local bw executable.
+    const cliRoot = path.join(tempRoot, "candidate-cli");
+    await run("npm", ["install", "--prefix", cliRoot, "--ignore-scripts", "--no-audit", "--no-fund", `create-bw-app@${versions["create-bw-app"]}`, "pnpm@11.25.0"], { env: registryEnv, quiet: true });
+    const pnpm11Bin = path.join(cliRoot, "node_modules", ".bin", process.platform === "win32" ? "pnpm.cmd" : "pnpm");
+
     for (const fixture of (historicalOnly || externalOnly ? [] : [
       { name: "packed-candidate", template: "platform", modules: "admin,crm,marketing,projects" },
       { name: "packed-core", template: "platform", modules: "" },
@@ -356,10 +363,9 @@ async function main() {
         throw new Error(`Packed create-bw-app generated an unexpected build script: ${generatedManifest.scripts?.build}`);
       }
       await fs.writeFile(path.join(appRoot, ".npmrc"), `registry=${registryUrl}\n`);
-      const pnpm11 = ["--yes", "pnpm@11"];
-      await run("npx", [...pnpm11, "install"], { cwd: appRoot, env: { npm_config_registry: registryUrl } });
-      await run("npx", [...pnpm11, "lint"], { cwd: appRoot, env: { npm_config_registry: registryUrl } });
-      const buildResult = await run("npx", [...pnpm11, "build"], {
+      await run(pnpm11Bin, ["install"], { cwd: appRoot, env: { npm_config_registry: registryUrl } });
+      await run(pnpm11Bin, ["lint"], { cwd: appRoot, env: { npm_config_registry: registryUrl } });
+      const buildResult = await run(pnpm11Bin, ["build"], {
         cwd: appRoot,
         env: { npm_config_registry: registryUrl },
         quiet: true,
@@ -372,12 +378,8 @@ async function main() {
       console.log(`${fixture.name}: independently installed, typechecked, and built.`);
     }
 
-    // A separate installed CLI avoids npm exec selecting the old consumer's bw
-    // executable from its local node_modules/.bin during the first upgrade.
-    const cliRoot = path.join(tempRoot, "candidate-cli");
-    await run("npm", ["install", "--prefix", cliRoot, "--ignore-scripts", "--no-audit", "--no-fund", `create-bw-app@${versions["create-bw-app"]}`, "pnpm@11.25.0"], { env: registryEnv, quiet: true });
     for (const layout of (externalOnly ? [] : ["automated", "local", "parent"])) {
-      await verifyHistoricalUpgrade({ tempRoot, registryUrl, registryEnv, versions, layout, cliRoot });
+      await verifyHistoricalUpgrade({ tempRoot, registryUrl, registryEnv, versions, layout, cliRoot, pnpm11Bin });
     }
 
     if (driver) {
