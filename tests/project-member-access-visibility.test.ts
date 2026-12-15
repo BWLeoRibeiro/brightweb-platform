@@ -59,17 +59,20 @@ async function mountCard({ mode = "selected_clients", canManage = true, denied =
   });
   let renderer: ReactTestRenderer;
   await act(async () => {
-    renderer = create(createElement(ProjectsUiProvider, { client }, createElement(ProjectClientAccessCard, {
-      projectId: "project-1",
-      canManage,
-      summary: {
-        mode,
-        organizationNames: ["Organização Alfa"],
-        organizationCount: 1,
-        selectedClientCount: 4,
-        contentReadiness: { hasSummary: true, hasScope: false, hasContact: false, clientVisibleMilestoneCount: 0, sharedDocumentCount: 0 },
-      },
-    })));
+    renderer = create(createElement(ProjectsUiProvider, {
+      client,
+      children: createElement(ProjectClientAccessCard, {
+        projectId: "project-1",
+        canManage,
+        summary: {
+          mode,
+          organizationNames: ["Organização Alfa"],
+          organizationCount: 1,
+          selectedClientCount: 4,
+          contentReadiness: { hasSummary: true, hasScope: false, hasContact: false, clientVisibleMilestoneCount: 0, sharedDocumentCount: 0 },
+        },
+      }),
+    }));
   });
   return {
     renderer: renderer!,

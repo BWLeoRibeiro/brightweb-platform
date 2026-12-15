@@ -99,6 +99,16 @@ const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 /**
  * Verifies every package of the release set on the npm registry at its exact version.
  * 404s and 5xx/network errors are retried (registry propagation right after publish).
+ * @param {{
+ *   releaseSet: any;
+ *   publishedPackages?: Array<{ name: string; version: string }>;
+ *   fetchImpl?: (url: string, init?: RequestInit) => Promise<{ status: number; ok?: boolean; json: () => Promise<any> }>;
+ *   registryUrl?: string;
+ *   requireProvenanceFor?: string[];
+ *   retries?: number;
+ *   retryDelayMs?: number;
+ *   sleep?: (ms: number) => Promise<void>;
+ * }} options
  */
 export async function verifyPublication({
   releaseSet,

@@ -133,11 +133,11 @@ test("list clients forward AbortSignal to their authoritative fetch", async () =
   const marketing = createMarketingUiClient("/api/marketing", abortingFetcher);
   await Promise.all([
     assert.rejects(crm.listContacts({}, { signal: controller.signal }), { name: "AbortError" }),
-    assert.rejects(crm.queryTimeline({}, { signal: controller.signal }), { name: "AbortError" }),
+    assert.rejects(crm.queryTimeline!({}, { signal: controller.signal }), { name: "AbortError" }),
     assert.rejects(projects.listProjects({}, { signal: controller.signal }), { name: "AbortError" }),
     assert.rejects(projects.listOrganizations({ signal: controller.signal }), { name: "AbortError" }),
     assert.rejects(admin.listUsers({ page: 1, pageSize: 10 }, { signal: controller.signal }), { name: "AbortError" }),
-    assert.rejects(marketing.queryCampaigns({}, { signal: controller.signal }), { name: "AbortError" }),
+    assert.rejects(marketing.queryCampaigns!({}, { signal: controller.signal }), { name: "AbortError" }),
   ]);
 
   assert.deepEqual(signals, Array.from({ length: 6 }, () => controller.signal));

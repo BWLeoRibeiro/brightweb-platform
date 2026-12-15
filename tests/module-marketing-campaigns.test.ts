@@ -26,9 +26,9 @@ function valueMatches(row: Row, filter: [string, string, unknown]) {
   const [operator, key, expected] = filter;
   if (operator === "eq") return row[key] === expected;
   if (operator === "in") return (expected as unknown[]).includes(row[key]);
-  if (operator === "lte") return row[key] != null && row[key] <= expected;
-  if (operator === "gte") return row[key] != null && row[key] >= expected;
-  if (operator === "gt") return row[key] != null && row[key] > expected;
+  if (operator === "lte") return row[key] != null && row[key] <= (expected as string | number);
+  if (operator === "gte") return row[key] != null && row[key] >= (expected as string | number);
+  if (operator === "gt") return row[key] != null && row[key] > (expected as string | number);
   if (operator === "not-null") return row[key] != null;
   return true;
 }
@@ -224,7 +224,7 @@ class FakeQuery implements PromiseLike<any> {
           Object.assign(duplicate, payload);
           inserted.push(duplicate);
         } else {
-          const row = {
+          const row: Row = {
             id: payload.id ?? `${this.table}-${table.length + 1}`,
             created_at: payload.created_at ?? "2026-07-25T12:00:00.000Z",
             updated_at: payload.updated_at ?? "2026-07-25T12:00:00.000Z",

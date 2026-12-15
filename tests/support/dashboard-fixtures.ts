@@ -1,3 +1,9 @@
+import type {
+  DashboardCrmData,
+  DashboardProjectsData,
+  DashboardTasksData,
+} from "../../packages/app-shell/src/dashboard/types.ts";
+
 export const projects = {
   generatedAt: "2026-07-24T12:00:00.000Z",
   kpis: {
@@ -53,7 +59,7 @@ export const projects = {
       targetDate: "2026-07-26",
     }],
   },
-};
+} satisfies DashboardProjectsData;
 
 export const crm = {
   generatedAt: "2026-07-24T12:00:00.000Z",
@@ -82,7 +88,7 @@ export const crm = {
       lastChangedAt: "2026-07-24T12:00:00.000Z",
     }],
   },
-};
+} satisfies DashboardCrmData;
 
 export const tasks = {
   generatedAt: "2026-07-24T12:00:00.000Z",
@@ -117,4 +123,4 @@ export const tasks = {
     }],
   },
   pagination: { page: 1, pageSize: 50, hasMore: false },
-};
+} satisfies DashboardTasksData;

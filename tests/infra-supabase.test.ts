@@ -26,7 +26,11 @@ test("resolveSupabasePublicEnv preserves statically captured NEXT_PUBLIC values"
   process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY = "sb_publishable_build_time";
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "sb_publishable_fallback";
 
-  const envModule = await import("../packages/infra/src/supabase-env.ts?static-public-env-test");
+  const loadStaticPublicEnv = async (): Promise<typeof import("../packages/infra/src/supabase-env.ts")> => {
+    const specifier = "../packages/infra/src/supabase-env.ts?static-public-env-test";
+    return import(specifier);
+  };
+  const envModule = await loadStaticPublicEnv();
   process.env.NEXT_PUBLIC_SUPABASE_URL = "https://runtime.supabase.co";
   process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY = "sb_publishable_runtime";
 
@@ -49,7 +53,7 @@ test("createServerSupabase passes public env and cookie adapters to the SSR clie
       setCalls.push(args);
     },
   };
-  let constructorCall: {
+  type ServerClientCall = {
     url: string;
     key: string;
     options: {
@@ -58,7 +62,8 @@ test("createServerSupabase passes public env and cookie adapters to the SSR clie
         setAll(values: Array<{ name: string; value: string; options: Record<string, unknown> }>): void;
       };
     };
-  } | null = null;
+  };
+  const constructorCalls: ServerClientCall[] = [];
   const marker = { kind: "server-client" };
 
   const result = await createServerSupabase({
@@ -68,11 +73,12 @@ test("createServerSupabase passes public env and cookie adapters to the SSR clie
     }),
     getCookies: async () => cookieStore as never,
     createServerClient: ((url: string, key: string, options: never) => {
-      constructorCall = { url, key, options };
+      constructorCalls.push({ url, key, options });
       return marker;
     }) as never,
   });
 
+  const constructorCall = constructorCalls[0];
   assert.equal(result, marker);
   assert.equal(constructorCall?.url, "https://public.supabase.co");
   assert.equal(constructorCall?.key, "sb_publishable_public");

@@ -108,6 +108,9 @@ async function gitChangedFiles(repoRoot, baseRef) {
   throw new Error(`Could not resolve base ref ${JSON.stringify(baseRef)}.`);
 }
 
+/**
+ * @param {{ repoRoot?: string; baseRef?: string; changedFiles?: string[] }} [options]
+ */
 export async function checkPackageChangesets({ repoRoot = defaultRepoRoot, baseRef = "main", changedFiles } = {}) {
   const files = changedFiles ?? await gitChangedFiles(repoRoot, baseRef);
   const publishablePackages = await loadPublishablePackages(repoRoot);

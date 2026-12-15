@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { act, create } from "react-test-renderer";
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { MeasurementScreen } from "../packages/module-marketing/src/social-media/measurement-screen.tsx";
 import type { SocialMediaMeasurement } from "../packages/module-marketing/src/social-media/types.ts";
 
@@ -28,24 +28,25 @@ test("measurement keeps its premise and baseline visible without references, and
 test("choosing a signal updates its explanation and indicators, and the first signal can be restored", async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   const second = { title: "Contactos", question: "Recebemos contactos?", icon: "conversation", indicators: ["Mensagens", "Reuniões"], interpretation: "Conversas sobre necessidades concretas" };
-  let renderer;
+  let renderer: ReactTestRenderer | undefined;
   try {
     await act(async () => { renderer = create(createElement(MeasurementScreen, { content: { ...content, signals: [...content.signals, second] } })); });
-    const buttons = renderer.root.findAllByType("button");
-    const detail = () => renderer.root.findByProps({ id: "measurement-signal-detail" });
+    const mounted = renderer!;
+    const buttons = mounted.root.findAllByType("button");
+    const detail = () => mounted.root.findByProps({ id: "measurement-signal-detail" });
     assert.equal(buttons[0].props["aria-pressed"], true);
     await act(async () => buttons[1].props.onClick());
     assert.equal(buttons[0].props["aria-pressed"], false);
     assert.equal(buttons[1].props["aria-pressed"], true);
     assert.deepEqual(detail().findByType("h4").children, [second.question]);
-    assert.deepEqual(detail().findAllByType("li").map(item => item.children.join("")), ["Mensagens", "Reuniões"]);
+    assert.deepEqual(detail().findAllByType("li").map((item) => item.children.join("")), ["Mensagens", "Reuniões"]);
     await act(async () => buttons[0].props.onClick());
     assert.deepEqual(detail().findByType("h4").children, [content.signals[0].question]);
-    await act(async () => renderer.update(createElement(MeasurementScreen, { content: { ...content, signals: [] } })));
-    assert.equal(renderer.root.findAllByType("button").length, 0);
-    assert.equal(renderer.root.findAllByProps({ id: "measurement-signal-detail" }).length, 0);
+    await act(async () => mounted.update(createElement(MeasurementScreen, { content: { ...content, signals: [] } })));
+    assert.equal(mounted.root.findAllByType("button").length, 0);
+    assert.equal(mounted.root.findAllByProps({ id: "measurement-signal-detail" }).length, 0);
   } finally {
-    if (renderer) await act(async () => renderer.unmount());
+    if (renderer) await act(async () => renderer!.unmount());
     delete globalThis.IS_REACT_ACT_ENVIRONMENT;
   }
 });

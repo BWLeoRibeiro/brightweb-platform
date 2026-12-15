@@ -329,7 +329,7 @@ test("invitation availability distinguishes every terminal and transport state",
     expiresAt: "2026-08-10T00:00:00.000Z",
     kind: "admin" as const,
   };
-  const now = new Date("2026-08-01T00:00:00.000Z");
+  const now = Date.parse("2026-08-01T00:00:00.000Z");
   assert.equal(resolveInvitationUnavailableKind(invitation, false, now), null);
   assert.equal(resolveInvitationUnavailableKind({ ...invitation, status: "accepted" }, false, now), "accepted");
   assert.equal(resolveInvitationUnavailableKind({ ...invitation, status: "revoked" }, false, now), "revoked");

@@ -22,8 +22,10 @@ import { pathToFileURL } from "node:url";
 import { createBrightwebClientApp } from "../../packages/create-bw-app/src/generator.mjs";
 import { SELECTABLE_MODULES } from "../../packages/create-bw-app/src/constants.mjs";
 import { setupBrightwebFeature } from "../../packages/create-bw-app/src/setup.mjs";
+import { runConsumerChecks as runClientTasksBrowser } from "./client-tasks-browser.mjs";
 import { runSessionRecoveryBrowser, runCriticalWorkflowsBrowser, runLoginAndTaskBrowser, runWorkflowBrowser, runInvitationBrowser } from "./critical-workflows-browser.mjs";
 import { runCssLayerBrowser } from "./css-layer-browser.mjs";
+import { redactSensitiveText, writeFailureDiagnostic } from "./diagnostics.mjs";
 import { startSupabaseStub } from "./supabase-stub.mjs";
 import { CRM_TOTAL_CONTACTS, SECOND_PROFILE_ID, USER_EMAIL, USER_PASSWORD } from "./fixtures.mjs";
 
@@ -33,8 +35,14 @@ const nextCli = path.join(previewNodeModules, "next", "dist", "bin", "next");
 const verbose = process.env.SMOKE_VERBOSE === "1";
 
 const timings = [];
+let currentStage = "setup";
+let lastHttpStatus = null;
+let lastHttpMethod = null;
+let lastRoutePattern = null;
+let lastAssertionId = null;
 
 async function timed(label, work) {
+  currentStage = label;
   const startedAt = performance.now();
   const result = await work();
   const seconds = (performance.now() - startedAt) / 1_000;
@@ -45,12 +53,42 @@ async function timed(label, work) {
 
 let assertionCount = 0;
 
-function assert(condition, message) {
+function assert(condition, message, assertionId = null) {
   assertionCount += 1;
+  lastAssertionId = assertionId ?? `assertion-${assertionCount}`;
   if (!condition) {
     throw new Error(`Assertion failed: ${message}`);
   }
   console.log(`  ok - ${message}`);
+}
+
+function safeRoutePattern(pathname) {
+  if (typeof pathname !== "string") return null;
+  const withoutQuery = pathname.split("?")[0].split("#")[0];
+  return /^\/[a-zA-Z0-9._/:[\]-]{0,120}$/.test(withoutQuery) ? withoutQuery : null;
+}
+
+function classifyFailureCategory(stage, error) {
+  const message = String(error?.message ?? error ?? "");
+  if (/timed out|timeout|exceeded \d+ seconds/i.test(message)) return "timeout";
+  if (/next build/i.test(stage)) return "build";
+  if (/next start/i.test(stage)) return "startup";
+  if (/Supabase|backend|Realtime|Storage/i.test(stage)) return "backend";
+  if (/browser|CSS|login|workflow|task|session recovery/i.test(stage)) return "browser";
+  if (/authenticated session/i.test(stage)) return "auth";
+  if (/Assertion failed/i.test(message)) return "assertion";
+  if (/HTTP \d{3}/i.test(message)) return "http";
+  if (/generate fixture|setup/i.test(stage)) return "setup";
+  return "unknown";
+}
+
+function countBrowserErrorLines(message) {
+  const text = String(message ?? "");
+  return {
+    consoleErrors: (text.match(/Console error:/g) ?? []).length,
+    pageErrors: (text.match(/Uncaught browser error:/g) ?? []).length,
+    failedRequests: (text.match(/(?:Request failed:|HTTP [45]\d\d:)/g) ?? []).length,
+  };
 }
 
 async function getFreePort() {
@@ -288,22 +326,36 @@ async function main() {
       const delivery = await backend.sendMagicLink({ email: invitedUser.email });
       assert(delivery.delivered === true, "Auth mail must reach the local synthetic sink");
       const invitation = await backend.createInvitation({ email: invitedUser.email, inviterProfileId: user.profileId });
-      await runInvitationBrowser({ appUrl, additionalOrigins: [backend.url], cookies, invitation, invitedUser });
+      await timed("invitation browser workflow", () => runInvitationBrowser({ appUrl, additionalOrigins: [backend.url], cookies, invitation, invitedUser }));
+      await timed("client tasks browser workflow", () => runClientTasksBrowser({
+        appUrl,
+        backend,
+        user,
+        project,
+        recordEvidence: false,
+      }));
       // This revokes every session for the fixture admin, including the setup client.
       await timed("browser session recovery", () => runSessionRecoveryBrowser({ appUrl, user, backend }));
-      console.log("[smoke] PASS real Supabase consumer: production build, browser login, persisted task and campaign journeys");
+      console.log("[smoke] PASS real Supabase consumer: production build, browser login, persisted task, client tasks, and campaign journeys");
       return;
     }
 
     // 5. Unauthenticated contract ------------------------------------------
+    currentStage = "unauthenticated contract";
     console.log("[smoke] unauthenticated contract");
+    lastHttpMethod = "GET";
+    lastRoutePattern = "/login";
     const loginResponse = await fetch(`${appUrl}/login`, { redirect: "manual" });
+    lastHttpStatus = loginResponse.status;
     const loginHtml = await loginResponse.text();
     assert(loginResponse.status === 200, "GET /login responds 200");
     assert(loginHtml.includes("<html"), "GET /login returns an HTML document");
 
     for (const protectedPath of ["/dashboard", "/projetos", "/crm", "/admin/users", "/marketing"]) {
+      lastHttpMethod = "GET";
+      lastRoutePattern = safeRoutePattern(protectedPath);
       const response = await fetch(`${appUrl}${protectedPath}`, { redirect: "manual" });
+      lastHttpStatus = response.status;
       const location = response.headers.get("location") ?? "";
       assert(
         response.status === 307 && new URL(location, appUrl).pathname === "/login",
@@ -312,7 +364,10 @@ async function main() {
       await response.arrayBuffer();
     }
 
+    lastHttpMethod = "GET";
+    lastRoutePattern = "/api/dashboard/projects";
     const unauthorizedApi = await fetch(`${appUrl}/api/dashboard/projects`, { redirect: "manual" });
+    lastHttpStatus = unauthorizedApi.status;
     const unauthorizedPayload = await unauthorizedApi.json();
     assert(unauthorizedApi.status === 401, "unauthenticated GET /api/dashboard/projects responds 401");
     assert(
@@ -326,6 +381,7 @@ async function main() {
     // Sign in through @supabase/ssr's createServerClient with an in-memory
     // cookie jar, so the session cookies use the library's real chunked format
     // instead of a hand-forged one.
+    currentStage = "authenticated session";
     console.log("[smoke] authenticated session");
     const infraRequire = createRequire(path.join(repoRoot, "packages", "infra", "package.json"));
     const { createServerClient } = infraRequire("@supabase/ssr");
@@ -342,16 +398,20 @@ async function main() {
     assert(jar.size() > 0, "@supabase/ssr wrote session cookies into the jar");
 
     const authedFetch = async (pathname, init = {}) => {
+      lastHttpMethod = String(init.method ?? "GET").toUpperCase();
+      lastRoutePattern = safeRoutePattern(pathname);
       const response = await fetch(`${appUrl}${pathname}`, {
         redirect: "manual",
         ...init,
         headers: { cookie: jar.header(), ...(init.headers ?? {}) },
       });
+      lastHttpStatus = response.status;
       jar.absorbResponse(response);
       return response;
     };
 
     // 7. Authenticated page renders ----------------------------------------
+    currentStage = "authenticated page renders";
     console.log("[smoke] authenticated page renders");
     // Markers must exist in the SSR payload (client components render their
     // initial state on the server): the viewer's name comes from the stub's
@@ -403,6 +463,7 @@ async function main() {
       projectId: "44444444-4444-4444-8444-444444444401", taskId: "55555555-5555-4555-8555-555555555501", taskTitle: "Rever wireframes" }));
 
     // 8. Dashboard API contract via the REAL app-shell parsers --------------
+    currentStage = "dashboard API contract";
     console.log("[smoke] dashboard API contract");
     const parsers = await importDashboardParsers();
     const apiChecks = [
@@ -443,6 +504,7 @@ async function main() {
     );
 
     // 10. Admin and Marketing runtime APIs plus reversible local mutations.
+    currentStage = "admin and marketing runtime mutations";
     console.log("[smoke] admin and marketing runtime mutations");
     const adminUsers = await authedFetch("/api/admin/users?page=1&pageSize=100");
     const adminUsersPayload = await adminUsers.json();
@@ -509,15 +571,39 @@ async function main() {
     console.log(`\n[smoke] PASS - ${assertionCount} assertions in ${totalSeconds.toFixed(1)}s`);
   } catch (error) {
     console.error("\n[smoke] FAIL");
-    console.error(error);
+    const rawError = error instanceof Error ? (error.stack ?? error.message) : String(error);
+    console.error(redactSensitiveText(rawError));
     if (serverOutput) {
       const tail = serverOutput.split("\n").slice(-60).join("\n");
-      console.error("[smoke] next start output (tail):\n" + tail);
+      console.error("[smoke] next start output (tail):\n" + redactSensitiveText(tail));
     }
+    const unhandledCount = stub ? new Set(stub.stats.unhandled).size : 0;
     if (stub && stub.stats.unhandled.length > 0) {
       const unique = [...new Set(stub.stats.unhandled)];
       console.error(`[smoke] unhandled stub routes (likely contract gaps):`);
-      for (const route of unique) console.error(`  - ${route}`);
+      for (const route of unique) console.error(`  - ${redactSensitiveText(route)}`);
+    }
+    const diagnosticsPath = process.env.BW_E2E_DIAGNOSTICS_PATH;
+    if (diagnosticsPath) {
+      try {
+        const browserCounts = countBrowserErrorLines(rawError);
+        await writeFailureDiagnostic(diagnosticsPath, {
+          mode: realBackend ? "consumer" : "runtime-smoke",
+          failedStage: currentStage,
+          failureCategory: classifyFailureCategory(currentStage, error),
+          assertionId: lastAssertionId,
+          httpStatus: lastHttpStatus,
+          httpMethod: lastHttpMethod,
+          routePattern: lastRoutePattern,
+          errorCounts: {
+            ...browserCounts,
+            unhandledStubRoutes: unhandledCount,
+          },
+          timings,
+        });
+      } catch (diagError) {
+        console.error(`[smoke] failed to write diagnostics: ${diagError instanceof Error ? diagError.message : String(diagError)}`);
+      }
     }
     process.exitCode = 1;
   } finally {

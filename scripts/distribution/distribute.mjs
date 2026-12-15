@@ -30,7 +30,18 @@ const readJson = async (file, label) => {
   }
 };
 
-/** @returns {Promise<number>} process exit code */
+/**
+ * @param {string[]} [argv]
+ * @param {{
+ *   env?: NodeJS.ProcessEnv;
+ *   fetchImpl?: typeof globalThis.fetch;
+ *   sleep?: (ms: number) => Promise<void>;
+ *   now?: () => Date;
+ *   stdout?: { write: (chunk: string) => unknown };
+ *   rolloutOptions?: Record<string, unknown>;
+ * }} [options]
+ * @returns {Promise<number>} process exit code
+ */
 export async function main(argv = process.argv.slice(2), {
   env = process.env,
   fetchImpl = globalThis.fetch,

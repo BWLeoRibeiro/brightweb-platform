@@ -1028,9 +1028,9 @@ for (const operation of ["update", "upgrade"] as const) {
       if (drift === "version") await writeJson(installed, { version: "0.0.1" });
       else if (drift === "missing") await fs.rm(installed);
       else await fs.writeFile(installed, "{incomplete");
-      const before = attempts;
+      const beforeAttempts: number = attempts;
       await invoke();
-      assert.equal(attempts, before + 1, `Installed ${drift} drift requires reconciliation`);
+      assert.equal(attempts, beforeAttempts + 1, `Installed ${drift} drift requires reconciliation`);
     }
     const patch = path.join(targetDir, "patches/shared.patch");
     await fs.mkdir(path.dirname(patch), { recursive: true });
@@ -1041,11 +1041,11 @@ for (const operation of ["update", "upgrade"] as const) {
       [patch, "synthetic patch v2\n"],
     ]) {
       await fs.writeFile(file, bytes);
-      const before = attempts;
+      const beforeAttempts: number = attempts;
       await invoke();
-      assert.equal(attempts, before + 1, "Changed package-manager configuration or patch must invalidate install proof");
+      assert.equal(attempts, beforeAttempts + 1, "Changed package-manager configuration or patch must invalidate install proof");
       await invoke();
-      assert.equal(attempts, before + 1);
+      assert.equal(attempts, beforeAttempts + 1);
     }
     await fs.appendFile(lock, "# changed input\n");
     failNext = true;

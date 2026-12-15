@@ -91,12 +91,12 @@ test("client project list uses only the dedicated safe contract", async () => {
   };
   const handler = createClientProjectsGetHandler({
     getAccess: async () => ({ ...clientAccess, supabase: authenticatedClient }),
-    listClientProjects: async (client) => { receivedClient = client; return [safeProject]; },
-    listClientOrganizations: async (client) => {
+    listClientProjects: async (client: unknown) => { receivedClient = client; return [safeProject]; },
+    listClientOrganizations: async (client: unknown) => {
       assert.equal(client, authenticatedClient);
       return [{ id: "org-1", name: "Cliente", role: "member" }];
     },
-    getClientProject: async (client, projectId) => {
+    getClientProject: async (client: unknown, projectId: string) => {
       assert.equal(client, authenticatedClient);
       assert.equal(projectId, "project-1");
       return { ...safeProject, metas: [], documents: [] };
@@ -127,7 +127,7 @@ test("client project list fetches a featured detail only when exactly one projec
       { id: "project-2", status: "paused" },
     ],
     listClientOrganizations: async () => [],
-    getClientProject: async (_client, projectId) => {
+    getClientProject: async (_client: unknown, projectId: string) => {
       detailProjectIds.push(projectId);
       return { id: projectId };
     },
@@ -148,7 +148,7 @@ test("client project list features the single ongoing project even when history 
       { id: "project-complete", status: "completed" },
     ],
     listClientOrganizations: async () => [],
-    getClientProject: async (_client, projectId) => {
+    getClientProject: async (_client: unknown, projectId: string) => {
       requestedProjectIds.push(projectId);
       return { id: projectId };
     },
@@ -169,7 +169,7 @@ test("client project list excludes archived projects from ongoing previews", asy
       { id: "project-paused", status: "paused", archivedAt: null },
     ],
     listClientOrganizations: async () => [],
-    getClientProject: async (_client, projectId) => {
+    getClientProject: async (_client: unknown, projectId: string) => {
       requestedProjectIds.push(projectId);
       return { id: projectId };
     },
@@ -280,10 +280,10 @@ test("client services use authenticated narrow RPCs and discard extra internal f
 });
 
 test("atomic creation service serializes the locked database contract", async () => {
-  let call: { name: string; args: Record<string, unknown> } | null = null;
+  const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
   const supabase = {
     rpc: async (name: string, args: Record<string, unknown>) => {
-      call = { name, args };
+      calls.push({ name, args });
       return { data: [{ project_id: "project-1", created: false }], error: null };
     },
   } as never;
@@ -302,6 +302,7 @@ test("atomic creation service serializes the locked database contract", async ()
       organizations: [{ organizationId: "org-1", selectedProfileIds: ["client-1"] }],
     },
   });
+  const call = calls.at(-1);
   assert.deepEqual(result, { projectId: "project-1", created: false });
   assert.equal(call?.name, "create_project_with_client_access");
   assert.deepEqual(call?.args.p_organization_ids, ["org-1"]);
@@ -434,7 +435,7 @@ test("atomic project creation preserves all four steps and idempotency", async (
   let received: unknown = null;
   const handler = createProjectsPostHandler({
     getAccess: async () => ({ ok: true, supabase: {}, profileId: "admin-1", role: "admin" }),
-    createProjectWithAccess: async (_supabase, input) => {
+    createProjectWithAccess: async (_supabase: unknown, input: unknown) => {
       received = input;
       return { projectId: "project-1", created: true };
     },
@@ -473,7 +474,7 @@ test("legacy project creation delegates to the atomic private-by-default contrac
   let received: unknown = null;
   const handler = createProjectsPostHandler({
     getAccess: async () => ({ ok: true, supabase: {}, profileId: "admin-1", role: "admin" }),
-    createProjectWithAccess: async (_supabase, input) => {
+    createProjectWithAccess: async (_supabase: unknown, input: unknown) => {
       received = input;
       return { projectId: "project-legacy", created: true };
     },
@@ -592,7 +593,7 @@ test("setup options are admin-only and scoped to requested organizations", async
   let received: unknown = null;
   const handler = createProjectsSetupOptionsGetHandler({
     getAccess: async () => ({ ok: true, supabase: {}, profileId: "admin-1", role: "admin" }),
-    listProjectSetupOptions: async (_supabase, profileId, organizationIds) => {
+    listProjectSetupOptions: async (_supabase: unknown, profileId: string, organizationIds: string[]) => {
       received = { profileId, organizationIds };
       return { staff: [], organizations: [] };
     },
@@ -723,7 +724,7 @@ test("staff access PATCH preserves the three-mode organization/profile payload",
       clientContactProfileId: null,
       updatedAt: null,
     }),
-    updateProjectClientAccess: async (_supabase, projectId, input) => {
+    updateProjectClientAccess: async (_supabase: unknown, projectId: string, input: { mode: string }) => {
       received = { projectId, input };
       return { mode: input.mode, organizations: [], updatedAt: null };
     },

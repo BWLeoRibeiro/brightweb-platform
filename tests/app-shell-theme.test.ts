@@ -62,7 +62,10 @@ test("system theme subscription publishes the initial value, tracks changes, and
   };
   const observed: string[] = [];
 
-  const unsubscribe = subscribeToSystemTheme(mediaQuery, (theme) => observed.push(theme));
+  const unsubscribe = subscribeToSystemTheme(
+    mediaQuery as unknown as Parameters<typeof subscribeToSystemTheme>[0],
+    (theme) => observed.push(theme),
+  );
   mediaQuery.matches = true;
   listener?.();
   unsubscribe();

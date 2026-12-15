@@ -95,7 +95,7 @@ test("compatibility uses standard zero-major, prerelease and compound ranges", (
 });
 test("generated ownership declares exact disjoint paths and defaults custom routes to the app", () => {
   for (const template of ["platform", "site"]) {
-    const context = JSON.parse(createAppContextFile({ slug: "test", template, selectedModules: ["crm"] }));
+    const context = JSON.parse(createAppContextFile({ slug: "test", template, selectedModules: ["crm"] as any }));
     assert.equal(context.ownership.default, "app-owned");
     const { appOwned, generated, scaffoldManaged } = context.ownership;
     const all = [...appOwned, ...generated, ...scaffoldManaged];

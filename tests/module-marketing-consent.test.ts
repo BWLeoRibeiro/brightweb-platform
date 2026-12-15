@@ -54,7 +54,7 @@ function terminal(result: QueryResult) {
 }
 
 test("setSubscription captures consent and clears unsubscribe time when subscribing", async () => {
-  let upserted: Record<string, unknown> | null = null;
+  const upsertedPayloads: Array<Record<string, unknown>> = [];
   const supabase = {
     from(table: string) {
       if (table === "marketing_workflows") {
@@ -82,7 +82,7 @@ test("setSubscription captures consent and clears unsubscribe time when subscrib
           };
         },
         upsert(payload: Record<string, unknown>, options: unknown) {
-          upserted = payload;
+          upsertedPayloads.push(payload);
           assert.deepEqual(options, { onConflict: "contact_id,topic_id" });
           return {
             select() {
@@ -109,6 +109,7 @@ test("setSubscription captures consent and clears unsubscribe time when subscrib
     consentSource: "form",
   });
 
+  const upserted = upsertedPayloads.at(-1);
   assert.equal(upserted?.status, "subscribed");
   assert.equal(typeof upserted?.consent_at, "string");
   assert.equal(upserted?.unsubscribed_at, null);

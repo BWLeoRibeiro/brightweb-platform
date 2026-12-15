@@ -83,7 +83,7 @@ test("module-selected and managed output inventories reject omissions and undecl
     const selectedModules = moduleKeys.filter((_, index) => mask & (1 << index));
     const routes = createOptionalModuleRouteFiles(selectedModules);
     assert.deepEqual(Object.keys(routes).sort(), [...MODULE_SELECTED_FILES].sort());
-    const files = await createManagedPlatformFiles({ slug: "inventory", selectedModules });
+    const files = await createManagedPlatformFiles({ slug: "inventory", selectedModules, dbInstallPlan: undefined });
     assert.deepEqual(Object.keys(files).sort(), [...MANAGED_PLATFORM_FILES].sort());
     assert.deepEqual(JSON.parse(files["docs/ai/app-context.json"]).ownership.generated.sort(), Object.keys(files).sort());
   }
@@ -119,8 +119,9 @@ test("forced cursor repair retains exact-path owned and skipped decisions and ow
   await writeAppManifest(targetDir, previous);
   const options = { targetDir, force: true, cursor: [`crm=${previous.migrationCursor.crm}`], ownedSurface: ["theme"] };
   const preview = await adoptBrightwebApp({ ...options, dryRun: true }, runtime);
-  assert.equal(preview.manifest.scaffoldFiles[skippedPath].intent, "skipped");
-  assert.equal(preview.manifest.scaffoldFiles[ownedPath].intent, "owned");
+  const previewScaffoldFiles = preview.manifest!.scaffoldFiles as Record<string, { intent?: string }>;
+  assert.equal(previewScaffoldFiles[skippedPath].intent, "skipped");
+  assert.equal(previewScaffoldFiles[ownedPath].intent, "owned");
   assert.deepEqual((await readAppManifest(targetDir)).ownedSurfaces, ["shell"]);
   await adoptBrightwebApp(options, runtime);
   assert.deepEqual((await readAppManifest(targetDir)).ownedSurfaces, ["shell", "theme"]);
@@ -136,8 +137,8 @@ test("remove, cursor repair, and re-add retain path decisions until an explicit 
   const migrationsBefore = await fs.readdir(path.join(targetDir, "supabase/migrations"));
   await fs.writeFile(path.join(targetDir, driftedPath), customPage);
   const removal = await removeBrightwebModule("crm", { targetDir, yes: true }, runtime);
-  assert.ok(removal.retainedFiles.includes(skippedPath));
-  assert.ok(removal.retainedFiles.includes(ownedPath));
+  assert.ok(removal.retainedFiles!.includes(skippedPath));
+  assert.ok(removal.retainedFiles!.includes(ownedPath));
   assert.equal((await readAppManifest(targetDir)).modules.crm, undefined);
   await assertCustomization(targetDir);
   await adoptBrightwebApp({ targetDir, force: true }, runtime);
@@ -148,7 +149,7 @@ test("remove, cursor repair, and re-add retain path decisions until an explicit 
   assert.equal(adopted.scaffoldFiles[driftedPath].intent, undefined);
   assert.equal(adopted.scaffoldFiles[driftedPath].status, "drifted");
   const readded = await addBrightwebModule("crm", { targetDir }, runtime);
-  assert.equal(readded.migrationPlan.appends.length, 0);
+  assert.equal(readded.migrationPlan!.appends.length, 0);
   await upgradeBrightwebApp(undefined, { targetDir, refreshStarters: true }, runtime);
   assert.deepEqual(await fs.readdir(path.join(targetDir, "supabase/migrations")), migrationsBefore);
   assert.equal(await fs.readFile(path.join(targetDir, driftedPath), "utf8"), customPage);
@@ -174,7 +175,7 @@ test("forced adoption preserves an exact removed-module cursor even when later f
   assert.equal(adopted.modules.crm, undefined);
   assert.equal(adopted.migrationCursor.crm, shipped[0].fileName);
   assert.equal(adopted.adoptionNotes.cursorStrategies.crm, "retained");
-  const override = shipped.at(-1).fileName;
+  const override = shipped.at(-1)!.fileName;
   await adoptBrightwebApp({ targetDir, force: true, cursor: [`crm=${override}`] }, runtime);
   assert.equal((await readAppManifest(targetDir)).migrationCursor.crm, override);
 });
@@ -195,7 +196,7 @@ for (const cursor of ["20990101000000_unknown.sql", null]) {
     await adoptBrightwebApp({ targetDir, force: true, cursor: [`crm=${validCursor}`] }, runtime);
     assert.equal((await readAppManifest(targetDir)).migrationCursor.crm, validCursor);
     const readd = await addBrightwebModule("crm", { targetDir, dryRun: true }, runtime);
-    assert.equal(readd.migrationPlan.appends.length, 0);
+    assert.equal(readd.migrationPlan!.appends.length, 0);
   });
 }
 

@@ -56,7 +56,7 @@ function collectElementProps(node: ReactNode, elementType: unknown): Record<stri
   return matches;
 }
 
-const TestNavIcon = (() => null) as NavGroupConfig["icon"];
+const TestNavIcon = (() => null) as unknown as NavGroupConfig["icon"];
 const testShellBrand = {
   href: "/",
   ariaLabel: "Test home",

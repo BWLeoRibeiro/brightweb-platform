@@ -123,13 +123,13 @@ test("organization writes use MQ field normalization and preserve ownership fiel
 });
 
 test("organization create and invitation handlers authorize before service-role writes", async () => {
-  let createdInput: Record<string, unknown> | null = null;
+  const createdInputs: Array<Record<string, unknown>> = [];
   let invited: unknown[] | null = null;
   const dependencies = {
     getCreateAccess: async () => ({ ok: true as const, serviceSupabase: {} as never, profileId: "profile-1" }),
     getManageAccess: async () => ({ ok: true as const, serviceSupabase: {} as never, profileId: "profile-1" }),
     createOrganization: async (_client: never, input: Record<string, unknown>) => {
-      createdInput = input;
+      createdInputs.push(input);
       return { id: "org-1", name: input.name };
     },
     updateOrganization: async () => ({ id: "org-1" }),
@@ -149,7 +149,7 @@ test("organization create and invitation handlers authorize before service-role 
     }),
   }));
   assert.equal(response.status, 201);
-  assert.equal(createdInput?.name, "Acme");
+  assert.equal(createdInputs.at(-1)?.name, "Acme");
   assert.deepEqual(invited, [{ email: "person@example.com", role: "admin" }]);
 
   let listCalled = false;

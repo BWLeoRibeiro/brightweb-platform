@@ -46,7 +46,7 @@ test("every Tier-2 pattern has a package subpath and root export", async () => {
 });
 
 test("CoverHeader exposes a composable branded cover and content surface", () => {
-  const html = renderToStaticMarkup(h(CoverHeader, { className: "consumer-class" }, h("h1", null, "Workspace")));
+  const html = renderToStaticMarkup(h(CoverHeader, { className: "consumer-class", children: h("h1", null, "Workspace") }));
 
   assert.match(html, /var\(--cover-header-surface\)/);
   assert.match(html, /var\(--cover-header-glow-strong\)/);

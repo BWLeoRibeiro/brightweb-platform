@@ -423,12 +423,12 @@ test("marketing UI client methods match the exported HTTP handler contract", asy
   const segmentInput = { name: segment.name, rule: segment.rule };
   const workflowInput = {
     name: workflow.name,
-    triggerType: workflow.triggerType,
+    triggerType: workflow.triggerType as Parameters<typeof client.createWorkflow>[0]["triggerType"],
     triggerConfig: workflow.triggerConfig,
   };
 
   assert.equal((await client.listCampaigns())[0]?.id, campaign.id);
-  assert.equal((await client.queryCampaigns({ page: 2, pageSize: 20, search: "launch", status: "draft" })).items[0]?.id, campaign.id);
+  assert.equal((await client.queryCampaigns!({ page: 2, pageSize: 20, search: "launch", status: "draft" })).items[0]?.id, campaign.id);
   assert.equal((await client.getCampaign(campaign.id)).id, campaign.id);
   assert.equal((await client.createCampaign(campaignInput)).id, campaign.id);
   assert.equal((await client.updateCampaign(campaign.id, { subject: "Updated" })).id, campaign.id);
@@ -443,7 +443,7 @@ test("marketing UI client methods match the exported HTTP handler contract", asy
   assert.equal((await client.createTopic({ slug: "news", label: "News" })).id, topic.id);
   assert.equal((await client.updateTopic(topic.id, { label: "Notícias" })).id, topic.id);
   assert.equal((await client.listSegments())[0]?.id, segment.id);
-  assert.equal((await client.querySegments({ page: 1, pageSize: 20, search: "readers" })).items[0]?.id, segment.id);
+  assert.equal((await client.querySegments!({ page: 1, pageSize: 20, search: "readers" })).items[0]?.id, segment.id);
   assert.equal((await client.getSegment(segment.id)).id, segment.id);
   assert.equal((await client.createSegment(segmentInput)).id, segment.id);
   assert.equal((await client.updateSegment(segment.id, { description: "Updated" })).id, segment.id);
@@ -454,7 +454,7 @@ test("marketing UI client methods match the exported HTTP handler contract", asy
   assert.equal((await client.getCampaignAnalytics(campaign.id)).campaignId, campaign.id);
   assert.equal((await client.getSegmentAnalytics(segment.id)).segmentId, segment.id);
   assert.equal((await client.listWorkflows())[0]?.id, workflow.id);
-  assert.equal((await client.queryWorkflows({ page: 1, pageSize: 20, search: "welcome", status: "active" })).items[0]?.id, workflow.id);
+  assert.equal((await client.queryWorkflows!({ page: 1, pageSize: 20, search: "welcome", status: "active" })).items[0]?.id, workflow.id);
   assert.equal((await client.getWorkflow(workflow.id)).id, workflow.id);
   assert.equal((await client.createWorkflow(workflowInput)).id, workflow.id);
   assert.equal((await client.updateWorkflow(workflow.id, { description: "Updated" })).id, workflow.id);

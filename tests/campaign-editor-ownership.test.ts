@@ -34,7 +34,7 @@ test("duplicate save callbacks dispatch one request and become available after c
   await act(async () => { void h.state().commands.persist(); void h.state().commands.persist(); });
   assert.equal(calls, 1);
   await act(async () => pending.resolve(campaign));
-  await act(async () => h.state().commands.persist());
+  await act(async () => { await h.state().commands.persist(); });
   assert.equal(calls, 2);
 });
 
@@ -42,7 +42,7 @@ test("recipient dismissal cannot overlap itself or dispatch and releases after f
   const h = await harness(t); await act(async () => h.state().commands.openCampaign(campaign));
   const original = Object.getOwnPropertyDescriptor(globalThis, "window");
   Object.defineProperty(globalThis, "window", { configurable: true, value: { confirm: () => true } });
-  t.after(() => { if (original) Object.defineProperty(globalThis, "window", original); else delete globalThis.window; });
+  t.after(() => { if (original) Object.defineProperty(globalThis, "window", original); else Reflect.deleteProperty(globalThis, "window"); });
   let reject!: (error: Error) => void; let deletes = 0; let sends = 0;
   h.client.deleteRecipient = () => { deletes++; return new Promise((_yes, no) => { reject = no; }); };
   h.client.sendCampaign = async () => { sends++; return campaign; };
