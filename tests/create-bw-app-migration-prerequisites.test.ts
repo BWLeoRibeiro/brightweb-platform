@@ -37,9 +37,11 @@ async function fixture(t: any) {
   }
   const manifestPath = path.join(targetDir, ".brightweb/app-manifest.json");
   const manifest = JSON.parse(await fs.readFile(manifestPath, "utf8"));
+  const pending: Record<string, string[]> = {};
   for (const [key, boundary] of Object.entries(boundaries)) {
     const files = (await fs.readdir(path.join(cliRoot, "template/supabase/modules", key, "migrations"))).filter(name => name.endsWith(".sql")).sort();
     manifest.migrationCursor[key] = files.filter(name => name < boundary).at(-1);
+    pending[key] = files.filter(name => name >= boundary);
   }
   const migrationsDir = path.join(targetDir, "supabase/migrations");
   for (const name of await fs.readdir(migrationsDir)) {
@@ -49,7 +51,7 @@ async function fixture(t: any) {
   const upgrade = (await import(pathToFileURL(path.join(cliRoot, "src/upgrade.mjs")).href)).upgradeBrightwebApp;
   const versions = JSON.parse(await fs.readFile(path.join(workspaceRoot, "brightweb-release.json"), "utf8")).packages;
   const runtime = { fetchImpl: async (url: string) => ({ ok: true, json: async () => ({ version: versions[decodeURIComponent(url.split("/").at(-2)!)] }) }) };
-  return { targetDir, cliRoot, manifestPath, migrationsDir, manifest, upgrade, runtime };
+  return { targetDir, cliRoot, manifestPath, migrationsDir, manifest, upgrade, runtime, pending };
 }
 for (const scope of ["admin", "orgs"]) {
   test(`${scope}-only refuses missing Core prerequisite before any app or SQL write`, async t => {
@@ -79,7 +81,7 @@ for (const scope of ["admin", "orgs"]) {
     const core = await f.upgrade("core", { targetDir: f.targetDir }, f.runtime);
     assert.equal(core.migrationPlan.appends.length, 1);
     const dependent = await f.upgrade(scope, { targetDir: f.targetDir }, f.runtime);
-    assert.equal(dependent.migrationPlan.appends.length, 1);
+    assert.deepEqual(dependent.migrationPlan.appends.map((entry: any) => entry.originalFileName), f.pending[scope]);
     assert(path.basename(core.migrationPlan.appends[0].targetPath) < path.basename(dependent.migrationPlan.appends[0].targetPath));
     const before = await snapshot(f.targetDir);
     assert.equal((await f.upgrade(scope, { targetDir: f.targetDir }, f.runtime)).migrationPlan.appends.length, 0);
@@ -101,7 +103,9 @@ test("full upgrade orders Core before dependent identity migrations regardless o
   f.manifest.migrationCursor = { orgs: f.manifest.migrationCursor.orgs, admin: f.manifest.migrationCursor.admin, ...f.manifest.migrationCursor };
   await fs.writeFile(f.manifestPath, JSON.stringify(f.manifest));
   const result = await f.upgrade(undefined, { targetDir: f.targetDir }, f.runtime);
-  assert.deepEqual(result.migrationPlan.appends.map((entry: any) => entry.moduleKey), ["core", "admin", "orgs"]);
+  assert.deepEqual(result.migrationPlan.appends.map((entry: any) => entry.originalFileName), [
+    ...f.pending.core, ...f.pending.admin, ...f.pending.orgs,
+  ]);
 });
 
 for (const missing of [false, true]) {

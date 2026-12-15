@@ -32,7 +32,7 @@ export function ProjectTasksPage({ client, initialData, permissions, projectRole
   return (
     <ProjectsUiProvider client={client} dictionary={dictionary} navigation={navigation}>
       <ProjectDetailDataProvider initialData={initialData}>
-        <ProjectClientTasksProvider key={initialData.project.id} projectId={initialData.project.id} capabilities={{ canCreateTasks, canShareClientTasks: access.canShareClientTasks ?? access.canEditProjectItems, canReviewClientTasks: access.canReviewClientTasks ?? access.canEditProjectItems }}>
+        <ProjectClientTasksProvider canDeleteTasks={access.canEditProjectItems} key={initialData.project.id} projectId={initialData.project.id} capabilities={{ canCreateTasks, canShareClientTasks: access.canShareClientTasks ?? access.canEditProjectItems, canReviewClientTasks: access.canReviewClientTasks ?? access.canEditProjectItems }}>
         <div className="mx-auto flex w-full max-w-[1360px] flex-col gap-6">
           {canCreateTasks ? <div><Button type="button" variant="outline" onClick={() => dispatchProjectsEvent(PROJECTS_EVENTS.openNewTask)}>{dictionary.forms.newTask}</Button></div> : null}
           <ProjectBoardKanban canManageItems={access.canEditProjectItems} canUpdateAssignedTasks={access.canUpdateAssignedTasks} viewerProfileId={viewerProfileId} />

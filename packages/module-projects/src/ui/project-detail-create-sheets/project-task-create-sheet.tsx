@@ -2,7 +2,7 @@
 
 import { clientTasksDictionary as copy } from "../client-tasks/dictionary";
 import { useOptionalMemberTasks, MemberTaskLoadStatus } from "../client-tasks/staff-client-tasks";
-import { TaskRecipientSelector, MemberTaskResponsibleField, MemberTaskAudienceFields, useMemberTaskRecipients, type TaskRecipient } from "../task-recipient-fields";
+import { TaskRecipientSelector, MemberTaskAssignmentFields, useMemberTaskRecipients, type TaskRecipient } from "../task-recipient-fields";
 
 import { useTaskSubmission } from "../use-task-submission";
 
@@ -203,9 +203,9 @@ export function ProjectTaskCreateSheet({
               </div>
             </SheetSection>
 
-            <SheetSection title={dictionary.board.planningSection} editing bodyClassName="space-y-4 px-4 py-3">
+            <SheetSection title={isMemberTask ? copy.assignmentSection : dictionary.board.planningSection} editing bodyClassName="space-y-4 px-4 py-3">
               <TaskRecipientSelector value={recipient} onChange={changeRecipient} canCreateMemberTasks={Boolean(memberTasks?.canCreateMemberTasks)} />
-              {isMemberTask ? <MemberTaskResponsibleField recipients={recipients} id="task-create-member-assignee" /> : (
+              {!isMemberTask ? (
                 <div>
                   <label className={sheetFieldLabelClassName} htmlFor="task-create-assignee">{dictionary.create.assigneeOptional}</label>
                   <StyledSelect
@@ -222,10 +222,10 @@ export function ProjectTaskCreateSheet({
                     ))}
                   </StyledSelect>
                 </div>
-              )}
+              ) : null}
               {isMemberTask ? <>
                 <MemberTaskLoadStatus />
-                <MemberTaskAudienceFields recipients={recipients} organizations={organizations} id="task-create-member" />
+                <MemberTaskAssignmentFields recipients={recipients} organizations={organizations} id="task-create-member" responsibleId="task-create-member-assignee" />
               </> : <p className="text-meta text-muted-foreground">{copy.staffAssigneeHint}</p>}
             </SheetSection>
             {!isMemberTask ? <>

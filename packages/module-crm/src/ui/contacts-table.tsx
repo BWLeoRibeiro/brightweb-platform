@@ -138,7 +138,7 @@ export function CrmContactsTable({
           </DropdownMenuContent>
         </DropdownMenu>
       ) : contact.status;
-      case "updated": return new Intl.DateTimeFormat(dictionary.locale, { day: "2-digit", month: "short" }).format(new Date(contact.updated_at));
+      case "updated": return new Intl.DateTimeFormat(dictionary.locale, { day: "2-digit", month: dictionary.locale === "pt-PT" ? "2-digit" : "short" }).format(new Date(contact.updated_at));
     }
   };
 

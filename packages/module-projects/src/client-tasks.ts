@@ -5,6 +5,8 @@ import {
   isClientTaskUuid,
   parseClientTaskActionRequest,
   parseStaffClientTaskActionRequest,
+  parseStaffClientTaskMutation,
+  type DeleteClientTaskRequest,
   type ClientTask,
   type ClientTaskActionRequest,
   type ClientTaskSubmission,
@@ -164,4 +166,19 @@ export async function manageProjectClientTask(supabase: SupabaseClient, projectI
   throwRpcError(error);
   if (data === null) throw new ClientTaskBoundaryError("NOT_FOUND", 404);
   return projectTask(normalizeStaffClientTask(data), projectId, taskId ?? undefined);
+}
+
+export async function deleteProjectClientTask(supabase: SupabaseClient, projectId: string, taskId: string, request: DeleteClientTaskRequest): Promise<{ deletedTaskId: string }> {
+  validateId(projectId);
+  validateId(taskId);
+  const parsed = parseStaffClientTaskMutation(request);
+  if (parsed.action !== "delete") throw new ClientTaskBoundaryError("INVALID_INPUT", 400);
+  const { data, error } = await supabase.rpc("delete_project_client_task", {
+    p_project_id: projectId, p_task_id: taskId, p_request_id: parsed.requestId,
+    p_expected_revision: parsed.expectedRevision,
+  });
+  throwRpcError(error);
+  const deletedTaskId = id(data);
+  if (deletedTaskId.toLowerCase() !== taskId.toLowerCase()) return invalidResponse();
+  return { deletedTaskId };
 }

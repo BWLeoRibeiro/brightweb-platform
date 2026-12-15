@@ -42,7 +42,7 @@ export function ProjectDetailPage({ client, initialData, permissions, projectRol
   const taskCapabilities = { canCreateTasks, canShareClientTasks: access.canShareClientTasks ?? access.canEditProjectItems, canReviewClientTasks: access.canReviewClientTasks ?? access.canEditProjectItems };
   return <ProjectsUiProvider client={client} dictionary={dictionary} navigation={navigation}>
     <ProjectDetailDataProvider initialData={initialData}>
-      <ProjectClientTasksProvider key={initialData.project.id} projectId={initialData.project.id} capabilities={taskCapabilities}>
+      <ProjectClientTasksProvider canDeleteTasks={access.canEditProjectItems} key={initialData.project.id} projectId={initialData.project.id} capabilities={taskCapabilities}>
       <div className="mx-auto flex w-full max-w-[1260px] flex-col gap-lg pb-lg pt-0 md:pb-xl">
         <section className="dashboard-reveal w-full min-w-0 self-stretch overflow-hidden rounded-[var(--radius-card)] border border-[color:var(--project-hero-border)] bg-[color:var(--project-hero-base)] bg-[image:var(--project-hero-surface)] shadow-[var(--project-hero-shadow)]">
           <ProjectDetailHero canOpenEditProject={access.canOpenEditProject} canViewOrganization={access.canViewOrganization} />

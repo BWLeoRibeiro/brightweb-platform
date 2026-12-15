@@ -11,6 +11,7 @@ import {
   getProjectClientTaskWorkbench,
   listClientProjectTasks,
   manageProjectClientTask,
+  deleteProjectClientTask,
   normalizeClientTask,
   normalizeStaffClientTask,
 } from "../packages/module-projects/src/client-tasks.ts";
@@ -65,6 +66,7 @@ const dependencies = (overrides: Partial<ClientTasksHttpDependencies> = {}): Cli
     canCreateTasks: false, canShareClientTasks: false, canReviewClientTasks: false,
   } }),
   manageProjectClientTask: async () => normalizeStaffClientTask(rawStaffTask()),
+  deleteProjectClientTask: async () => ({ deletedTaskId: taskId }),
   ...overrides,
 });
 function rpc(result: { data: unknown; error: { code: string; message: string } | null }) {
@@ -100,13 +102,16 @@ test("malformed SQL DTO fails closed instead of casting or coercing fields", () 
   }
 });
 
-test("client inputs permit only start and a nonblank response, with exact envelopes", () => {
+test("client inputs permit start and readiness with an optional answer, with exact envelopes", () => {
   assert.deepEqual(parseClientTaskActionRequest(start()), start());
   assert.deepEqual(parseClientTaskActionRequest(submit()), submit());
+  for (const response of ["", " \t\n"]) {
+    assert.deepEqual(parseClientTaskActionRequest({ ...submit(), input: { response } }), { ...submit(), input: { response: "" } });
+  }
   for (const value of [null, [], { ...start(), actorId: profileId }, { ...start(), requestId: "bad" },
     { ...start(), expectedRevision: null }, { ...start(), expectedRevision: 0.5 },
     { ...start(), action: "accept" }, { ...start(), input: { status: "done" } },
-    { ...submit(), input: { response: " " } }, { ...submit(), input: { response: "ok", publication: "published" } },
+    { ...submit(), input: {} }, { ...submit(), input: { response: null } }, { ...submit(), input: { response: "ok", publication: "published" } },
     { ...submit(), input: { response: "x".repeat(CLIENT_TASK_LIMITS.response + 1) } }]) {
     invalidInput(() => parseClientTaskActionRequest(value));
   }
@@ -164,7 +169,8 @@ test("client action sends camel input, identity-free exact RPC arguments and pre
 
 test("staff create uses null task/revision and exact authored configuration", async () => {
   const fixture = rpc({ data: rawStaffTask(), error: null });
-  await manageProjectClientTask(fixture.client, projectId, null, parseStaffClientTaskActionRequest(create()));
+  const created = await manageProjectClientTask(fixture.client, projectId, null, parseStaffClientTaskActionRequest(create()));
+  assert.equal(created.id, taskId);
   assert.deepEqual(fixture.calls, [{ name: "manage_project_client_task", params: { p_project_id: projectId,
     p_task_id: null, p_request_id: requestId, p_expected_revision: null, p_action: "create", p_input: config() } }]);
 });
@@ -199,7 +205,7 @@ test("every HTTP boundary enforces authentication and separate client/staff role
   ] as const;
   for (const [factory, role] of cases) {
     const deps = dependencies({ getAccess: async () => ({ ok: true, supabase: {}, role, profileId }),
-      listClientProjectTasks: query, actOnClientProjectTask: query, getProjectClientTaskWorkbench: query, manageProjectClientTask: query });
+      listClientProjectTasks: query, actOnClientProjectTask: query, getProjectClientTaskWorkbench: query, manageProjectClientTask: query, deleteProjectClientTask: query });
     const response = await factory(deps)(bodyRequest(start()), context());
     assert.equal(response.status, 403);
     assert.match(response.headers.get("cache-control")!, /no-store/);
@@ -227,6 +233,9 @@ test("HTTP create/configure accept only the action matching the route and preser
   assert.equal((await patch(bodyRequest({ ...create(), action: "configure", expectedRevision: 4 }, "PATCH"), context())).status, 200);
   assert.equal((await post(bodyRequest({ ...start(), action: "publish" }), context())).status, 400);
   assert.equal((await patch(bodyRequest(create(), "PATCH"), context())).status, 400);
+  const deletion = { ...start(), action: "delete" };
+  assert.equal((await post(bodyRequest(deletion), context())).status, 400);
+  assert.deepEqual(await (await patch(bodyRequest(deletion, "PATCH"), context())).json(), { data: { deletedTaskId: taskId } });
 });
 
 test("HTTP rejects malformed/oversized bodies, unknown keys and bad route IDs without invoking mutation", async () => {
@@ -312,4 +321,19 @@ test("internal task contributor creation preserves the existing dashboard respon
   assert.equal(creates, 2);
   assert.equal(updates, 1);
   assert.equal(deletes, 0);
+});
+
+
+test("staff deletion uses the dedicated RPC and validates its content-free receipt", async () => {
+  const fixture = rpc({ data: taskId, error: null });
+  const request = { ...start(), action: "delete" as const };
+  invalidInput(() => parseStaffClientTaskActionRequest(request));
+  await assert.rejects(deleteProjectClientTask(fixture.client, projectId, taskId, { ...request, input: { revision: 2 } } as never),
+    (error: unknown) => error instanceof ClientTaskBoundaryError && error.code === "INVALID_INPUT");
+  assert.deepEqual(await deleteProjectClientTask(fixture.client, projectId, taskId, request), { deletedTaskId: taskId });
+  assert.deepEqual(fixture.calls, [{ name: "delete_project_client_task", params: {
+    p_project_id: projectId, p_task_id: taskId, p_request_id: requestId, p_expected_revision: 4,
+  } }]);
+  const invalid = rpc({ data: projectId, error: null });
+  await assert.rejects(deleteProjectClientTask(invalid.client, projectId, taskId, request), (error: unknown) => error instanceof ClientTaskBoundaryError && error.code === "INVALID_RESPONSE");
 });

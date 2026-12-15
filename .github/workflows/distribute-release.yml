@@ -1,0 +1,237 @@
+name: Distribute Release
+
+# Fans a verified npm publication out to enrolled client repositories:
+# canary first, then stable batches, stopping at the first failure.
+#
+# Inert until activated. Requires repository variables
+#   BW_DISTRIBUTION_ENABLED = "true"
+#   BW_DISTRIBUTION_MODE    = "live"   (anything else plans without dispatching)
+#   BW_DISPATCH_APP_ID      = GitHub App id of the dispatch-only app
+# and secret BW_DISPATCH_APP_PRIVATE_KEY. See
+# docs/internal/operations/client-distribution.md.
+
+on:
+  workflow_run:
+    workflows:
+      - Release Packages
+    types:
+      - completed
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      release_run_id:
+        description: "Release Packages run id whose publication to distribute"
+        required: true
+        type: string
+      clients:
+        description: "Optional comma-separated client ids (retry subset)"
+        required: false
+        default: ""
+        type: string
+      previous_status_run_id:
+        description: "Optional Distribute Release run id to resume from"
+        required: false
+        default: ""
+        type: string
+      dry_run:
+        description: "Plan and verify only; dispatch nothing"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: distribute-release
+  cancel-in-progress: false
+
+jobs:
+  distribute:
+    if: >-
+      vars.BW_DISTRIBUTION_ENABLED == 'true' && github.ref == 'refs/heads/main' && (
+        github.event_name == 'workflow_dispatch' || (
+          github.event.workflow_run.conclusion == 'success' &&
+          github.event.workflow_run.head_branch == 'main' &&
+          github.event.workflow_run.head_repository.full_name == github.repository
+        )
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    environment: client-distribution
+    steps:
+      - name: Resolve and verify the release run
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          TRIGGER_RUN_ID: ${{ github.event.workflow_run.id }}
+          INPUT_RUN_ID: ${{ inputs.release_run_id }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_PREVIOUS_RUN_ID: ${{ inputs.previous_status_run_id }}
+          DISTRIBUTION_MODE: ${{ vars.BW_DISTRIBUTION_MODE }}
+        run: |
+          set -euo pipefail
+          run_id="${INPUT_RUN_ID:-$TRIGGER_RUN_ID}"
+          [[ "$run_id" =~ ^[0-9]+$ ]] || { echo "::error::Invalid release run id"; exit 1; }
+          # Only a Release Packages run on main of this repository whose
+          # publish and record steps succeeded may start a distribution,
+          # including manual retries. (The automatic trigger additionally needs
+          # the whole run to succeed; a manual retry tolerates a later failure
+          # such as the development sync.)
+          gh api "repos/$REPOSITORY/actions/runs/$run_id" > "$RUNNER_TEMP/release-run.json"
+          jq -e --arg repo "$REPOSITORY" '
+            .path == ".github/workflows/release.yml" and .head_branch == "main" and
+            .status == "completed" and .repository.full_name == $repo and
+            .head_repository.full_name == $repo' "$RUNNER_TEMP/release-run.json" > /dev/null \
+            || { echo "::error::Run $run_id is not a completed Release Packages run on main"; exit 1; }
+          gh api "repos/$REPOSITORY/actions/runs/$run_id/jobs?per_page=100" > "$RUNNER_TEMP/release-jobs.json"
+          jq -e '
+            [.jobs[].steps[]? | select(.name == "Create release PR or publish") | .conclusion] == ["success"] and
+            ([.jobs[].steps[]? | select(.name == "Upload publication record") | .conclusion] | all(. == "success" or . == "skipped"))' \
+            "$RUNNER_TEMP/release-jobs.json" > /dev/null \
+            || { echo "::error::Run $run_id did not publish and record its release successfully"; exit 1; }
+          # A previous status (for retries) must come from this workflow on main.
+          if [[ -n "$INPUT_PREVIOUS_RUN_ID" ]]; then
+            [[ "$INPUT_PREVIOUS_RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::Invalid previous status run id"; exit 1; }
+            gh api "repos/$REPOSITORY/actions/runs/$INPUT_PREVIOUS_RUN_ID" \
+              | jq -e --arg repo "$REPOSITORY" '
+                  .path == ".github/workflows/distribute-release.yml" and .head_branch == "main" and
+                  (.event == "workflow_run" or .event == "workflow_dispatch") and
+                  .repository.full_name == $repo and .head_repository.full_name == $repo' > /dev/null \
+              || { echo "::error::Run $INPUT_PREVIOUS_RUN_ID is not a client distribution run on main"; exit 1; }
+          fi
+          head_sha="$(jq -r .head_sha "$RUNNER_TEMP/release-run.json")"
+          artifact_id="$(gh api "repos/$REPOSITORY/actions/runs/$run_id/artifacts" \
+            --jq '[.artifacts[] | select(.name == "brightweb-publication" and .expired == false)] | first | .id // empty')"
+          upload="$(jq -r '[.jobs[].steps[]? | select(.name == "Upload publication record") | .conclusion] | if length == 1 then .[0] else "unknown" end' "$RUNNER_TEMP/release-jobs.json")"
+          if [[ "$upload" == success && -z "$artifact_id" ]]; then
+            echo "::error::Publication record expired or missing for run $run_id"; exit 1
+          elif [[ "$upload" != success && ( "$upload" != skipped || -n "$artifact_id" ) ]]; then
+            echo "::error::Inconsistent publication evidence for run $run_id"; exit 1
+          fi
+          dry_run=true
+          if [[ "$DISTRIBUTION_MODE" == "live" ]]; then
+            dry_run=false
+            if [[ "$EVENT_NAME" == "workflow_dispatch" && "$INPUT_DRY_RUN" != "false" ]]; then dry_run=true; fi
+          fi
+          {
+            echo "run_id=$run_id"
+            echo "head_sha=$head_sha"
+            echo "published=$([[ -n "$artifact_id" ]] && echo true || echo false)"
+            echo "dry_run=$dry_run"
+          } >> "$GITHUB_OUTPUT"
+          if [[ -z "$artifact_id" ]]; then
+            echo "Release run $run_id published nothing; there is nothing to distribute." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Checkout the released commit
+        if: steps.release.outputs.published == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.release.outputs.head_sha }}
+          persist-credentials: false
+
+      - name: Download publication record
+        if: steps.release.outputs.published == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: brightweb-publication
+          path: ${{ runner.temp }}/publication
+          run-id: ${{ steps.release.outputs.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Download previous distribution status
+        if: steps.release.outputs.published == 'true' && inputs.previous_status_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: brightweb-distribution-status
+          path: ${{ runner.temp }}/previous-status
+          run-id: ${{ inputs.previous_status_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Setup Node.js
+        if: steps.release.outputs.published == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Cross-check the record against the released commit
+        if: steps.release.outputs.published == 'true'
+        id: plan
+        env:
+          HEAD_SHA: ${{ steps.release.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          test "$(cat "$RUNNER_TEMP/publication/release-sha")" = "$HEAD_SHA"
+          node -e '
+            const fs = require("node:fs");
+            const recorded = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            const committed = JSON.parse(fs.readFileSync("brightweb-release.json", "utf8"));
+            if (JSON.stringify(recorded) !== JSON.stringify(committed)) {
+              console.error("::error::Recorded release set differs from brightweb-release.json at the released commit");
+              process.exit(1);
+            }' "$RUNNER_TEMP/publication/release-set.json"
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            import { releaseId } from "./scripts/distribution/release.mjs";
+            console.log("release_id=" + releaseId(JSON.parse(readFileSync("brightweb-release.json", "utf8"))));
+          ' >> "$GITHUB_OUTPUT"
+          node scripts/distribution/check-registry.mjs
+          node -e '
+            const registry = JSON.parse(require("node:fs").readFileSync("distribution/clients.json", "utf8"));
+            const repos = registry.clients.filter((c) => c.enabled && c.kind !== "standalone-site").map((c) => c.repository.split("/")[1]);
+            console.log(`owner=${registry.owner}`);
+            console.log(`repositories=${[...new Set(repos)].join(",")}`);
+          ' >> "$GITHUB_OUTPUT"
+
+      # Dispatch-only credential: actions:write on the enrolled repositories and
+      # nothing else. It cannot read or write client code, secrets or PRs.
+      - name: Mint dispatch token
+        if: steps.release.outputs.published == 'true' && steps.release.outputs.dry_run == 'false' && steps.plan.outputs.repositories != ''
+        id: token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.BW_DISPATCH_APP_ID }}
+          private-key: ${{ secrets.BW_DISPATCH_APP_PRIVATE_KEY }}
+          owner: ${{ steps.plan.outputs.owner }}
+          repositories: ${{ steps.plan.outputs.repositories }}
+          permission-actions: write
+
+      - name: Verify publication and roll out
+        if: steps.release.outputs.published == 'true'
+        env:
+          BW_DISPATCH_TOKEN: ${{ steps.token.outputs.token }}
+          DRY_RUN: ${{ steps.release.outputs.dry_run }}
+          CLIENTS: ${{ inputs.clients }}
+        run: |
+          set -euo pipefail
+          args=(
+            --release-set "$RUNNER_TEMP/publication/release-set.json"
+            --published-packages "$RUNNER_TEMP/publication/published-packages.json"
+            --registry distribution/clients.json
+            --status-file "$RUNNER_TEMP/distribution-status/status.json"
+            --summary-file "$GITHUB_STEP_SUMMARY"
+          )
+          [[ "$DRY_RUN" == "true" ]] && args+=(--dry-run)
+          [[ -n "$CLIENTS" ]] && args+=(--clients "$CLIENTS")
+          [[ -f "$RUNNER_TEMP/previous-status/status.json" ]] && args+=(--previous-status "$RUNNER_TEMP/previous-status/status.json")
+          mkdir -p "$RUNNER_TEMP/distribution-status"
+          node scripts/distribution/distribute.mjs "${args[@]}"
+
+      - name: Upload distribution status
+        id: status
+        if: always() && steps.release.outputs.published == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: brightweb-distribution-status
+          path: ${{ runner.temp }}/distribution-status/
+          if-no-files-found: warn
+          retention-days: 90
+
+      - name: ${{ steps.release.outputs.dry_run == 'true' && 'Planned' || 'Distributed' }} ${{ steps.plan.outputs.release_id }} from ${{ steps.release.outputs.run_id }}
+        if: always() && steps.status.outputs.artifact-id != '' && steps.plan.outputs.release_id != ''
+        run: echo "Distribution recorded for Operations"

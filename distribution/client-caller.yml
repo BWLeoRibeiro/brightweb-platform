@@ -1,0 +1,49 @@
+# Copy to a client repository as .github/workflows/bw-upgrade.yml.
+# Replace <PLATFORM_SHA> with a reviewed full commit SHA of
+# BWLeoRibeiro/brightweb-platform (never a branch or tag).
+# Repository variable BW_UPGRADER_APP_ID and secret BW_UPGRADER_APP_PRIVATE_KEY
+# belong to this client repository's upgrader GitHub App.
+# This repository decides its own scope; the dispatcher can only narrow it:
+#   BW_UPGRADE_AUTO_MERGE     "true" lets eligible upgrades auto-merge
+#   BW_UPGRADE_APP_DIRECTORY  app directory (default "."); the dispatched
+#                             app_directory input is ignored
+name: BrightWeb Upgrade
+run-name: bw-upgrade ${{ inputs.distribution_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      distribution_id:
+        required: true
+        type: string
+      release_set:
+        required: true
+        type: string
+      app_directory:
+        required: false
+        default: "."
+        type: string
+      auto_merge:
+        required: false
+        default: "false"
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: bw-upgrade
+  cancel-in-progress: false
+
+jobs:
+  upgrade:
+    uses: BWLeoRibeiro/brightweb-platform/.github/workflows/client-upgrade.yml@<PLATFORM_SHA>
+    with:
+      distribution_id: ${{ inputs.distribution_id }}
+      release_set: ${{ inputs.release_set }}
+      app_directory: ${{ vars.BW_UPGRADE_APP_DIRECTORY || '.' }}
+      auto_merge: ${{ vars.BW_UPGRADE_AUTO_MERGE == 'true' && inputs.auto_merge == 'true' && 'true' || 'false' }}
+      upgrader_app_id: ${{ vars.BW_UPGRADER_APP_ID }}
+    secrets:
+      upgrader_private_key: ${{ secrets.BW_UPGRADER_APP_PRIVATE_KEY }}

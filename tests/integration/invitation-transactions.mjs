@@ -13,6 +13,8 @@ import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import EmbeddedPostgres from "embedded-postgres";
+import { checkOrganizationPolicy } from "./organization-policy-checks.mjs";
+import { checkTasksDashboard } from "./projects-dashboard-checks.mjs";
 import { checkProjects } from "./project-checks.mjs";
 import { createServer } from "node:net";
 import { randomUUID } from "node:crypto";
@@ -45,6 +47,16 @@ async function connect(role) {
     await c.query("SELECT set_config('request.jwt.claim.role', $1, false), set_config('request.jwt.claims', $2, false)", [role, JSON.stringify({ role })]);
   }
   return c;
+}
+// Each policy suite creates a separate session for every identity. Release
+// those sessions before the next suite starts against the same cluster.
+async function runPolicyChecks(suite, db) {
+  const first = connections.length;
+  try {
+    await suite({ db, connect, check });
+  } finally {
+    await Promise.all(connections.splice(first).map(client => client.end()));
+  }
 }
 let passed = 0;
 async function check(name, fn) {
@@ -327,6 +339,7 @@ try {
       assert.deepEqual(await state(f), { status: "pending", grants: 0 });
     },
   );
+  await runPolicyChecks(checkOrganizationPolicy, db);
   const crmFolder = path.join(
     root,
     "packages/create-bw-app/template/supabase/modules/crm/migrations",
@@ -792,6 +805,7 @@ try {
   await checkIdentityMigrationPrerequisites({ cluster, check, root });
   await checkGeneratedTopologies({ cluster, check, root });
   await checkProjects({ db, connect, check, root });
+  await runPolicyChecks(checkTasksDashboard, db);
   await checkProjectInheritance({ db, service, connect, check, identity, assign });
   await checkProjectsRelationships({ db, connect, check, root });
   await checkClientTasks({ db, connect, check, root });

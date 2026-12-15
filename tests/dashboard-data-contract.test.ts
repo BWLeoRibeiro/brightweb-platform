@@ -270,10 +270,13 @@ test("Tasks dashboard handler returns assigned task rollups accepted by the real
   assert.equal(parsed.data?.tasks[0]?.title, "Ship the dashboard");
 });
 
-test("task dashboard returns exact counts for pagination and attention summaries", async () => {
+test("task dashboard fallback returns exact counts for pagination and attention summaries", async () => {
   const countModes: Array<string | undefined> = [];
   const excludedStatuses: string[] = [];
   const supabase = {
+    async rpc() {
+      return { data: null, error: { code: "PGRST202", message: "Could not find the function public.get_tasks_dashboard in the schema cache" } };
+    },
     from(table: string) {
       assert.equal(table, "project_tasks");
       const result = { data: [], count: 0, error: null };

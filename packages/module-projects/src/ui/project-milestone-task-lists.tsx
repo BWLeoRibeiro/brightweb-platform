@@ -1,5 +1,5 @@
 "use client";
-import { TaskRecipientTags, TaskRecipientFilter, matchesTaskRecipient, type TaskRecipientFilterValue } from "./shared/task-recipient-tags";
+import { TaskRecipientTags, TaskRecipientFilter, hasMixedTaskRecipients, matchesTaskRecipient, type TaskRecipientFilterValue } from "./shared/task-recipient-tags";
 import { clientTasksDictionary as copy } from "./client-tasks/dictionary";
 import { MemberTaskLoadStatus } from "./client-tasks/staff-client-tasks";
 
@@ -302,10 +302,12 @@ export function ProjectMilestonesAndTasksLists({
   const now = useProjectsNow();
   const milestoneStatusLabels: Record<string, string> = { pending: dictionary.status.pending, in_progress: dictionary.status.in_progress, achieved: dictionary.status.achieved, delayed: dictionary.status.delayed };
   const [recipientFilter, setRecipientFilter] = useState<TaskRecipientFilterValue>("all");
+  const activeTasks = useMemo(() => tasks.filter((task) => task.status !== "done"), [tasks]);
+  const effectiveRecipientFilter = hasMixedTaskRecipients(activeTasks) ? recipientFilter : "all";
   const [collapsedTaskGroups, setCollapsedTaskGroups] = useState<CollapsedTaskGroupsState>(initialCollapsedTaskGroups);
 
   const milestoneById = useMemo(() => new Map(milestones.map((m) => [m.id, m])), [milestones]);
-  const visibleTasks = useMemo(() => tasks.filter((task) => task.status !== "done" && matchesTaskRecipient(task, recipientFilter)), [tasks, recipientFilter]);
+  const visibleTasks = useMemo(() => activeTasks.filter((task) => matchesTaskRecipient(task, effectiveRecipientFilter)), [activeTasks, effectiveRecipientFilter]);
 
   // Child-task progress per milestone — expresses the milestone → tasks relationship.
   const taskProgressByMilestone = useMemo(() => {
@@ -483,8 +485,8 @@ export function ProjectMilestonesAndTasksLists({
               />
             ) : null}
           />
-          <div className="mt-4 space-y-3">
-            <TaskRecipientFilter value={recipientFilter} onChange={setRecipientFilter} />
+          <div className="mt-4 space-y-3 empty:hidden">
+            <TaskRecipientFilter tasks={activeTasks} value={effectiveRecipientFilter} onChange={setRecipientFilter} />
             <MemberTaskLoadStatus />
           </div>
           <div className="portal-scroll mt-4 rounded-[var(--radius-card)] border border-[color:var(--border)] xl:max-h-[28rem]">

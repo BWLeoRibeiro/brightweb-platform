@@ -83,7 +83,7 @@ export function formatProjectDayMonth(value: string | null | undefined, fallback
   if (!date) return fallback;
   return new Intl.DateTimeFormat("pt-PT", {
     day: "2-digit",
-    month: "short",
+    month: "2-digit",
     timeZone: PROJECTS_TIME_ZONE,
   }).format(date);
 }

@@ -13,7 +13,7 @@ function ClientTaskResponse({ task, busy, act }: { task: ClientTask; busy: boole
   const [response, setResponse] = useState(task.response ?? "");
   const editable = ["open", "in_progress", "returned"].includes(task.workflow);
   return <li data-client-task-id={task.id} className="space-y-4 rounded-[var(--radius-card)] border border-border/60 bg-background/55 p-5 sm:p-6">
-    <div className="flex flex-wrap items-start justify-between gap-3"><h3 className="text-title font-semibold">{task.clientTitle}</h3><ClientTaskState task={task} /></div>
+    <div className="flex flex-wrap items-start justify-between gap-3"><h3 className="text-title font-semibold">{task.clientTitle}</h3><ClientTaskState task={task} perspective="client" /></div>
     <p className="whitespace-pre-wrap text-body leading-relaxed">{task.clientInstructions}</p>
     <dl className="flex flex-wrap gap-x-6 gap-y-2 text-meta text-muted-foreground">
       {task.milestone ? <div><dt className="font-semibold">{copy.milestone}</dt><dd>{task.milestone.title}</dd></div> : null}
@@ -23,11 +23,11 @@ function ClientTaskResponse({ task, busy, act }: { task: ClientTask; busy: boole
     {task.reviewFeedback ? <div className="rounded-xl border border-border bg-muted/30 p-4"><p className="text-label font-semibold">{copy.teamFeedback}</p><p className="mt-2 whitespace-pre-wrap text-body">{task.reviewFeedback}</p></div> : null}
     {editable ? <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void act(task, "submit", response); }}>
       <label className={sheetFieldLabelClassName} htmlFor={`client-task-response-${task.id}`}>{copy.response}</label>
-      <textarea id={`client-task-response-${task.id}`} className={`${sheetAccentTextareaClassName} w-full`} rows={4} maxLength={20000} required value={response} disabled={busy} onChange={(event) => setResponse(event.target.value)} />
+      <textarea id={`client-task-response-${task.id}`} className={`${sheetAccentTextareaClassName} w-full`} rows={4} maxLength={20000} value={response} disabled={busy} onChange={(event) => setResponse(event.target.value)} />
       <p className="text-meta text-muted-foreground">{copy.responseHint}</p>
       <div className="flex flex-wrap gap-2">
         {task.workflow === "open" || task.workflow === "returned" ? <Button type="button" variant="outline" disabled={busy} onClick={() => void act(task, "start")}>{copy.start}</Button> : null}
-        <Button type="submit" disabled={busy || !response.trim()}>{busy ? copy.saving : copy.submit}</Button>
+        <Button type="submit" disabled={busy}>{busy ? copy.saving : copy.submit}</Button>
       </div>
     </form> : <div><p className="text-label font-semibold">{copy.sentResponse}{task.submissionSequence ? copy.sentVersion(task.submissionSequence) : ""}</p><p className="mt-2 whitespace-pre-wrap text-body text-muted-foreground">{task.response || copy.noWrittenResponse}</p></div>}
   </li>;

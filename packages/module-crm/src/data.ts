@@ -550,44 +550,72 @@ async function readBoundedReportRows(supabase: SupabaseClient, table: string, co
   }
 }
 
-export async function getCrmReportData(supabase: SupabaseClient): Promise<CrmReportData> {
-  const [contactsResult, organizationsResult, timeline] = await Promise.all([
+type CrmReportProfile = { first_name: string | null; last_name: string | null; email: string | null };
+
+type CrmReportAggregates = {
+  totalContacts: number;
+  contactsWithOrganization: number;
+  // Groups are listed in the order their first contact appears by id.
+  statusCounts: Array<{ status: string | null; count: number }>;
+  sourceCounts: Array<{ source: string | null; count: number }>;
+  ownerCounts: Array<{ ownerId: string | null; count: number; profile: CrmReportProfile | null }>;
+  totalOrganizations: number;
+  organizationsWithContacts: number;
+  // Visible organizations with contacts, by id; at least the six largest.
+  topOrganizationCandidates: Array<{ id: string; name: string; industry: string | null; website_url: string | null; contactCount: number }>;
+};
+
+async function readCrmReportAggregates(supabase: SupabaseClient): Promise<CrmReportAggregates | null> {
+  const { data, error } = await supabase.rpc("get_crm_report_aggregates");
+  if (error) {
+    if ((error.code === "42883" || error.code === "PGRST202") && /\bget_crm_report_aggregates\b/.test(error.message)) return null;
+    throw new Error(error.message);
+  }
+  const value = (data ?? {}) as Record<string, unknown>;
+  const list = (key: string) => (Array.isArray(value[key]) ? value[key] : []) as Array<Record<string, unknown>>;
+  const text = (input: unknown) => (typeof input === "string" ? input : null);
+  return {
+    totalContacts: Number(value.total_contacts ?? 0),
+    contactsWithOrganization: Number(value.contacts_with_organization ?? 0),
+    statusCounts: list("by_status").map((row) => ({ status: text(row.status), count: Number(row.count ?? 0) })),
+    sourceCounts: list("by_source").map((row) => ({ source: text(row.source), count: Number(row.count ?? 0) })),
+    ownerCounts: list("by_owner").map((row) => ({
+      ownerId: text(row.owner_id),
+      count: Number(row.count ?? 0),
+      profile: row.profile && typeof row.profile === "object" ? row.profile as CrmReportProfile : null,
+    })),
+    totalOrganizations: Number(value.total_organizations ?? 0),
+    organizationsWithContacts: Number(value.organizations_with_contacts ?? 0),
+    topOrganizationCandidates: list("top_organization_candidates").map((row) => ({
+      id: String(row.id),
+      name: String(row.name ?? ""),
+      industry: text(row.industry),
+      website_url: text(row.website_url),
+      contactCount: Number(row.contact_count ?? 0),
+    })),
+  };
+}
+
+// Compatibility path for applications that upgraded the package before
+// applying the report aggregate migration: bounded row reads, as before.
+async function readCrmReportAggregatesFromRows(supabase: SupabaseClient): Promise<CrmReportAggregates> {
+  const [contactsResult, organizationsResult] = await Promise.all([
     readBoundedReportRows(supabase, "crm_contacts", "id, first_name, last_name, email, status, source, owner_id, organization_id"),
     readBoundedReportRows(supabase, "organizations", "id, name, industry, website_url"),
-    listCrmStatusTimeline(supabase, {
-      limit: 12,
-      since: "1970-01-01T00:00:00.000Z",
-      eventTypes: ["crm_contact_status_changed"],
-    }),
   ]);
 
   type ReportContact = Pick<CrmContact, "id" | "first_name" | "last_name" | "email" | "status" | "source" | "owner_id" | "organization_id">;
   type ReportOrganization = { id: string; name: string; industry: string | null; website_url: string | null };
   const contacts = contactsResult as ReportContact[];
   const organizations = organizationsResult as ReportOrganization[];
-  const totalContacts = contacts.length;
-  const qualifiedContacts = contacts.filter((contact) => ["qualified", "proposal", "won"].includes(contact.status)).length;
-  const wonContacts = contacts.filter((contact) => contact.status === "won").length;
-  const lostContacts = contacts.filter((contact) => contact.status === "lost").length;
-  const closedDeals = wonContacts + lostContacts;
-  const contactsWithOrganization = contacts.filter((contact) => Boolean(contact.organization_id)).length;
-  const statusLabels: Record<string, string> = {
-    lead: "Novo",
-    qualified: "Qualificado",
-    proposal: "Proposta",
-    won: "Ganho",
-    lost: "Perdido",
-  };
-  const byStatus = CRM_CONTACT_STATUSES.map((status) => {
-    const count = contacts.filter((contact) => (contact.status || "lead") === status).length;
-    return { status, label: statusLabels[status] ?? status, count, share: reportPercentage(count, totalContacts) };
-  });
-
-  const sourceCounts = new Map<string, number>();
+  const statusCounts = new Map<string | null, number>();
+  const sourceCounts = new Map<string | null, number>();
   const ownerCounts = new Map<string | null, number>();
   const organizationCounts = new Map<string, number>();
   contacts.forEach((contact) => {
-    const source = reportSource(contact.source);
+    const status = contact.status ?? null;
+    statusCounts.set(status, (statusCounts.get(status) ?? 0) + 1);
+    const source = contact.source ?? null;
     sourceCounts.set(source, (sourceCounts.get(source) ?? 0) + 1);
     const ownerId = contact.owner_id ?? null;
     ownerCounts.set(ownerId, (ownerCounts.get(ownerId) ?? 0) + 1);
@@ -599,7 +627,64 @@ export async function getCrmReportData(supabase: SupabaseClient): Promise<CrmRep
     ? await supabase.from("profiles").select("id, first_name, last_name, email").in("id", ownerIds)
     : { data: [], error: null };
   if (ownerProfilesResult.error) throw new Error(ownerProfilesResult.error.message);
-  const ownerMap = new Map(((ownerProfilesResult.data ?? []) as Array<{ id: string; first_name: string | null; last_name: string | null; email: string | null }>).map((profile) => [profile.id, profile]));
+  const ownerMap = new Map(((ownerProfilesResult.data ?? []) as Array<CrmReportProfile & { id: string }>).map((profile) => [profile.id, profile]));
+  const organizationIds = new Set(organizations.map((organization) => organization.id));
+
+  return {
+    totalContacts: contacts.length,
+    contactsWithOrganization: contacts.filter((contact) => Boolean(contact.organization_id)).length,
+    statusCounts: Array.from(statusCounts, ([status, count]) => ({ status, count })),
+    sourceCounts: Array.from(sourceCounts, ([source, count]) => ({ source, count })),
+    ownerCounts: Array.from(ownerCounts, ([ownerId, count]) => ({ ownerId, count, profile: ownerId ? ownerMap.get(ownerId) ?? null : null })),
+    totalOrganizations: organizations.length,
+    organizationsWithContacts: Array.from(organizationCounts.keys()).filter((id) => organizationIds.has(id)).length,
+    topOrganizationCandidates: organizations
+      .map((organization) => ({ ...organization, contactCount: organizationCounts.get(organization.id) ?? 0 }))
+      .filter((organization) => organization.contactCount > 0),
+  };
+}
+
+export async function getCrmReportData(supabase: SupabaseClient): Promise<CrmReportData> {
+  const [aggregates, timeline] = await Promise.all([
+    readCrmReportAggregates(supabase).then((result) => result ?? readCrmReportAggregatesFromRows(supabase)),
+    listCrmStatusTimeline(supabase, {
+      limit: 12,
+      since: "1970-01-01T00:00:00.000Z",
+      eventTypes: ["crm_contact_status_changed"],
+    }),
+  ]);
+
+  const { totalContacts, contactsWithOrganization } = aggregates;
+  const countStatuses = (matches: (status: string | null) => boolean) => aggregates.statusCounts
+    .reduce((sum, row) => sum + (matches(row.status) ? row.count : 0), 0);
+  const qualifiedContacts = countStatuses((status) => ["qualified", "proposal", "won"].includes(status ?? ""));
+  const wonContacts = countStatuses((status) => status === "won");
+  const lostContacts = countStatuses((status) => status === "lost");
+  const closedDeals = wonContacts + lostContacts;
+  const statusLabels: Record<string, string> = {
+    lead: "Novo",
+    qualified: "Qualificado",
+    proposal: "Proposta",
+    won: "Ganho",
+    lost: "Perdido",
+  };
+  const byStatus = CRM_CONTACT_STATUSES.map((status) => {
+    const count = countStatuses((value) => (value || "lead") === status);
+    return { status, label: statusLabels[status] ?? status, count, share: reportPercentage(count, totalContacts) };
+  });
+
+  // Sources are normalized after aggregation; merging keeps first-seen order.
+  const sourceCounts = new Map<string, number>();
+  aggregates.sourceCounts.forEach((row) => {
+    const source = reportSource(row.source);
+    sourceCounts.set(source, (sourceCounts.get(source) ?? 0) + row.count);
+  });
+  const ownerCounts = new Map<string | null, number>();
+  const ownerMap = new Map<string, CrmReportProfile>();
+  aggregates.ownerCounts.forEach((row) => {
+    ownerCounts.set(row.ownerId, (ownerCounts.get(row.ownerId) ?? 0) + row.count);
+    if (row.ownerId && row.profile) ownerMap.set(row.ownerId, row.profile);
+  });
 
   const bySource = Array.from(sourceCounts, ([source, count]) => ({
     source,
@@ -617,15 +702,13 @@ export async function getCrmReportData(supabase: SupabaseClient): Promise<CrmRep
     return { ownerId, label, count, share: reportPercentage(count, totalContacts) };
   }).sort((left, right) => right.count - left.count || left.label.localeCompare(right.label, "pt-PT"));
 
-  const organizationIds = new Set(organizations.map((organization) => organization.id));
-  const organizationsWithContacts = Array.from(organizationCounts.keys()).filter((id) => organizationIds.has(id)).length;
-  const topOrganizations = organizations
+  const topOrganizations = aggregates.topOrganizationCandidates
     .map((organization) => ({
       organizationId: organization.id,
       name: organization.name,
       industry: organization.industry,
       websiteUrl: organization.website_url,
-      contactCount: organizationCounts.get(organization.id) ?? 0,
+      contactCount: organization.contactCount,
     }))
     .filter((organization) => organization.contactCount > 0)
     .sort((left, right) => right.contactCount - left.contactCount || left.name.localeCompare(right.name, "pt-PT"))
@@ -648,10 +731,10 @@ export async function getCrmReportData(supabase: SupabaseClient): Promise<CrmRep
     bySource,
     byOwner,
     organizationCoverage: {
-      totalOrganizations: organizations.length,
-      organizationsWithContacts,
-      organizationsWithoutContacts: Math.max(organizations.length - organizationsWithContacts, 0),
-      share: reportPercentage(organizationsWithContacts, organizations.length),
+      totalOrganizations: aggregates.totalOrganizations,
+      organizationsWithContacts: aggregates.organizationsWithContacts,
+      organizationsWithoutContacts: Math.max(aggregates.totalOrganizations - aggregates.organizationsWithContacts, 0),
+      share: reportPercentage(aggregates.organizationsWithContacts, aggregates.totalOrganizations),
       topOrganizations,
     },
     recentActivity: timeline.map((entry) => ({

@@ -1,0 +1,402 @@
+name: BrightWeb Client Upgrade
+
+# Reusable workflow called from a client repository's bw-upgrade.yml (see
+# docs/internal/operations/client-distribution.md). It runs entirely in the
+# client repository with the client's own upgrader GitHub App:
+#   exact release set -> bw upgrade -> lockfile -> checks -> upgrade PR
+# Breaking, authorization-sensitive, destructive or drifted changes always
+# wait for human review. SQL is only appended to the repository; this
+# workflow never connects to a database or deploys.
+
+on:
+  workflow_call:
+    inputs:
+      distribution_id:
+        description: "<release id>--<client id>, set by the dispatcher"
+        required: true
+        type: string
+      release_set:
+        description: "Exact release set JSON (brightweb-release.json shape)"
+        required: true
+        type: string
+      app_directory:
+        description: "App directory relative to the repository root"
+        required: false
+        default: "."
+        type: string
+      auto_merge:
+        description: "Client opted into auto-merge of eligible upgrades"
+        required: false
+        default: "false"
+        type: string
+      upgrader_app_id:
+        description: "GitHub App id of the client upgrader app"
+        required: true
+        type: string
+      checks_timeout_minutes:
+        description: "How long to wait for the upgrade PR's required checks"
+        required: false
+        default: 60
+        type: number
+    secrets:
+      upgrader_private_key:
+        required: true
+    outputs:
+      status:
+        description: "upgraded | no-op | existing (an open or merged PR already exists for this release)"
+        value: ${{ jobs.prepare.outputs.status }}
+      pull_request:
+        value: ${{ jobs.publish.outputs.pull_request || jobs.prepare.outputs.existing_url }}
+
+permissions:
+  contents: read
+
+# Two jobs keep the write credential away from package code:
+#   prepare  runs the upgrade, installs and the app's own scripts with only the
+#            read-only GITHUB_TOKEN, and hands over a patch captured right after
+#            the upgrade (before any check could modify files);
+#   publish  mints the upgrader App token, applies that patch to a clean
+#            checkout, re-checks paths, commits with hooks disabled and opens
+#            the PR. It never installs dependencies or runs project scripts.
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      status: ${{ steps.result.outputs.status }}
+      review_required: ${{ steps.result.outputs.review_required }}
+      labels: ${{ steps.result.outputs.labels }}
+      branch: ${{ steps.inputs.outputs.branch }}
+      release_id: ${{ steps.inputs.outputs.release_id }}
+      existing_url: ${{ steps.existing.outputs.url }}
+      existing_state: ${{ steps.existing.outputs.state }}
+    steps:
+      # Inputs travel through env, never through ${{ }} inside scripts.
+      - name: Validate dispatch inputs
+        id: inputs
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          DISTRIBUTION_ID: ${{ inputs.distribution_id }}
+          RELEASE_SET: ${{ inputs.release_set }}
+          APP_DIRECTORY: ${{ inputs.app_directory }}
+          AUTO_MERGE: ${{ inputs.auto_merge }}
+        run: |
+          set -euo pipefail
+          # A skipped caller job can look successful to the dispatcher.
+          [[ -n "$DEFAULT_BRANCH" && "$GITHUB_REF" == "refs/heads/$DEFAULT_BRANCH" ]] \
+            || { echo "::error::Upgrade must run on the default branch"; exit 1; }
+          [[ "$DISTRIBUTION_ID" =~ ^cba-[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?-[0-9a-f]{12}--[a-z0-9][a-z0-9-]{0,62}$ ]] \
+            || { echo "::error::Invalid distribution id"; exit 1; }
+          [[ "$APP_DIRECTORY" =~ ^[A-Za-z0-9._/-]+$ && "$APP_DIRECTORY" != /* && ! "$APP_DIRECTORY" =~ (^|/)(\.\.|\.git|\.github)(/|$) ]] \
+            || { echo "::error::Invalid app directory"; exit 1; }
+          [[ "$AUTO_MERGE" == "true" || "$AUTO_MERGE" == "false" ]] || { echo "::error::auto_merge must be true or false"; exit 1; }
+          printf '%s' "$RELEASE_SET" > "$RUNNER_TEMP/release-set.json"
+          # Recompute the full release id (same algorithm as the platform and
+          # the CLI) so the id and the set can't disagree.
+          release_id="$(node -e '
+            const set = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+            const packages = set?.packages;
+            const exact = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
+            if (!packages || typeof packages !== "object" || !exact.test(packages["create-bw-app"] ?? "")) process.exit(1);
+            if (!Object.values(packages).every((v) => typeof v === "string" && exact.test(v))) process.exit(1);
+            const sorted = Object.fromEntries(Object.entries(packages).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+            const hash = require("node:crypto").createHash("sha256").update(JSON.stringify(sorted)).digest("hex").slice(0, 12);
+            process.stdout.write(`cba-${packages["create-bw-app"]}-${hash}`);' "$RUNNER_TEMP/release-set.json")" \
+            || { echo "::error::Release set must hold exact versions including create-bw-app"; exit 1; }
+          [[ "${DISTRIBUTION_ID%%--*}" == "$release_id" ]] || { echo "::error::Distribution id does not match the release set"; exit 1; }
+          cli_version="$(jq -r '.packages["create-bw-app"]' "$RUNNER_TEMP/release-set.json")"
+          {
+            echo "cli_version=$cli_version"
+            echo "release_id=$release_id"
+            echo "branch=bw-upgrade/$release_id"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # Idempotency: a delivery for a release that already has a branch never
+      # rewrites it (people may have pushed review fixes); it reports instead.
+      # An open or merged PR counts as delivered; a closed one was rejected.
+      - name: Find an existing upgrade for this release
+        id: existing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.repository.default_branch }}
+          BRANCH: ${{ steps.inputs.outputs.branch }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          pr="$(gh pr list --repo "$REPOSITORY" --head "$BRANCH" --base "$BASE" --state all --json url,state,isCrossRepository --jq '[.[] | select(.isCrossRepository == false)] | first // empty')"
+          if [[ -n "$pr" ]]; then
+            state="$(jq -r .state <<<"$pr")"
+            echo "url=$(jq -r .url <<<"$pr")" >> "$GITHUB_OUTPUT"
+            echo "state=$state" >> "$GITHUB_OUTPUT"
+            if [[ "$state" == "CLOSED" ]]; then
+              echo "::error::The upgrade PR for this release was closed without merging; review and reopen it before retrying."
+              exit 1
+            fi
+            exit 0
+          fi
+          if out="$(gh api "repos/$REPOSITORY/branches/$BRANCH" 2>&1)"; then
+            echo "::error::Branch $BRANCH exists without a pull request; resolve it manually before retrying."
+            exit 1
+          elif ! grep -q 'HTTP 404' <<<"$out"; then
+            echo "::error::Could not check branch $BRANCH"; exit 1
+          fi
+
+      - name: Setup Node.js
+        if: steps.existing.outputs.url == ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Select package manager from the nearest committed lockfile
+        id: manager
+        if: steps.existing.outputs.url == ''
+        working-directory: ${{ inputs.app_directory }}
+        run: |
+          set -euo pipefail
+          while true; do
+            locks="$(git ls-files -- pnpm-lock.yaml package-lock.json yarn.lock bun.lock bun.lockb)"
+            [[ -z "$locks" && -n "$(git rev-parse --show-prefix)" ]] || break
+            cd ..
+          done
+          case "$locks" in
+            pnpm-lock.yaml)
+              echo "name=pnpm" >> "$GITHUB_OUTPUT"
+              # Let action-setup honor the repository's packageManager pin.
+              if ! jq -e '.packageManager // empty' "$GITHUB_WORKSPACE/package.json" >/dev/null 2>&1; then
+                echo "version=10.28.1" >> "$GITHUB_OUTPUT"
+              fi ;;
+            package-lock.json) echo "name=npm" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::Expected one committed pnpm or npm lockfile"; exit 1 ;;
+          esac
+
+      - name: Setup pnpm
+        if: steps.manager.outputs.name == 'pnpm'
+        uses: pnpm/action-setup@v4
+        with:
+          version: ${{ steps.manager.outputs.version }}
+
+      # Install the current lockfile first so the upgrade sees the versions
+      # actually installed (downgrade detection), without lifecycle scripts.
+      - name: Install current dependencies
+        if: steps.existing.outputs.url == ''
+        working-directory: ${{ inputs.app_directory }}
+        env:
+          MANAGER: ${{ steps.manager.outputs.name }}
+        run: |
+          set -euo pipefail
+          if [[ "$MANAGER" == pnpm ]]; then
+            pnpm install --frozen-lockfile --ignore-scripts
+          else
+            npm ci --ignore-scripts
+          fi
+
+      - name: Upgrade to the exact release set
+        if: steps.existing.outputs.url == ''
+        working-directory: ${{ inputs.app_directory }}
+        env:
+          CLI_VERSION: ${{ steps.inputs.outputs.cli_version }}
+          MANAGER: ${{ steps.manager.outputs.name }}
+        run: |
+          set -euo pipefail
+          # The CLI itself is fetched at the exact version of the release set,
+          # because its migration bundle must match the target packages.
+          npm install --prefix "$RUNNER_TEMP/cli" --ignore-scripts --no-audit --no-fund "create-bw-app@$CLI_VERSION"
+          node "$RUNNER_TEMP/cli/node_modules/create-bw-app/bin/bw.mjs" upgrade \
+            --package-manager "$MANAGER" \
+            --release-set "$RUNNER_TEMP/release-set.json" \
+            --result-file "$RUNNER_TEMP/bw-result.json" \
+            --install
+
+      - name: Read upgrade result
+        id: result
+        env:
+          EXISTING_STATE: ${{ steps.existing.outputs.state }}
+          RELEASE_ID: ${{ steps.inputs.outputs.release_id }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$EXISTING_STATE" ]]; then echo "status=existing" >> "$GITHUB_OUTPUT"; exit 0; fi
+          status="$(jq -r .status "$RUNNER_TEMP/bw-result.json")"
+          [[ "$(jq -r .releaseId "$RUNNER_TEMP/bw-result.json")" == "$RELEASE_ID" ]] \
+            || { echo "::error::Upgrade result is for a different release"; exit 1; }
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          echo "review_required=$(jq -r .review.required "$RUNNER_TEMP/bw-result.json")" >> "$GITHUB_OUTPUT"
+          echo "labels=$(jq -r '.review.labels | join(",")' "$RUNNER_TEMP/bw-result.json")" >> "$GITHUB_OUTPUT"
+          {
+            echo "### BrightWeb upgrade: $status"
+            jq -r '.review.reasons[]? | "- " + .' "$RUNNER_TEMP/bw-result.json"
+          } >> "$GITHUB_STEP_SUMMARY"
+          # A dispatched client is a registered platform app, so "unsupported"
+          # means the registry is wrong: fail so the rollout stops.
+          case "$status" in upgraded|no-op) ;; *) echo "::error::Unexpected upgrade status $status"; exit 1 ;; esac
+
+      - name: Verify installed versions
+        if: steps.result.outputs.status == 'upgraded' || steps.result.outputs.status == 'no-op'
+        working-directory: ${{ inputs.app_directory }}
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("node:fs");
+            const set = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            const manifest = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            const declared = { ...manifest.dependencies, ...manifest.devDependencies };
+            for (const name of Object.keys(declared).filter((n) => n.startsWith("@brightweblabs/"))) {
+              // Read the manifest directly, including hoisted packages that
+              // do not export their package.json subpath.
+              const path = require("node:path");
+              let directory = process.cwd();
+              let file = path.join(directory, "node_modules", name, "package.json");
+              while (!fs.existsSync(file) && directory !== path.dirname(directory)) {
+                directory = path.dirname(directory);
+                file = path.join(directory, "node_modules", name, "package.json");
+              }
+              const installed = JSON.parse(fs.readFileSync(file, "utf8")).version;
+              if (installed !== set.packages[name] || declared[name] !== set.packages[name]) {
+                console.error(`::error::${name} resolved to ${installed} (declared ${declared[name]}), expected ${set.packages[name]}`);
+                process.exit(1);
+              }
+            }' "$RUNNER_TEMP/release-set.json"
+
+      # Captured before any check runs, so files written by typecheck, lint,
+      # test or build never reach the commit.
+      - name: Capture upgrade patch
+        if: steps.result.outputs.status == 'upgraded'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/bw-upgrade"
+          git -C "$GITHUB_WORKSPACE" add -A
+          git -C "$GITHUB_WORKSPACE" diff --cached --binary > "$RUNNER_TEMP/bw-upgrade/upgrade.patch"
+          cp "$RUNNER_TEMP/bw-result.json" "$RUNNER_TEMP/bw-upgrade/bw-result.json"
+          [[ -s "$RUNNER_TEMP/bw-upgrade/upgrade.patch" ]] || { echo "::error::Upgrade reported changes but produced no diff"; exit 1; }
+
+      - name: Upload upgrade patch
+        if: steps.result.outputs.status == 'upgraded'
+        uses: actions/upload-artifact@v4
+        with:
+          name: bw-upgrade
+          path: ${{ runner.temp }}/bw-upgrade
+          retention-days: 7
+
+      - name: Typecheck, lint, test and build
+        if: steps.result.outputs.status == 'upgraded'
+        working-directory: ${{ inputs.app_directory }}
+        env:
+          MANAGER: ${{ steps.manager.outputs.name }}
+        run: |
+          set -euo pipefail
+          for script in typecheck lint test build; do
+            if node -e 'process.exit(require("./package.json").scripts?.[process.argv[1]] ? 0 : 1)' "$script"; then
+              "$MANAGER" run "$script"
+            fi
+          done
+
+  publish:
+    needs: prepare
+    if: needs.prepare.outputs.status == 'upgraded' || needs.prepare.outputs.existing_state == 'OPEN'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    outputs:
+      pull_request: ${{ steps.pr.outputs.url }}
+    steps:
+      - name: Mint upgrader token
+        id: token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ inputs.upgrader_app_id }}
+          private-key: ${{ secrets.upgrader_private_key }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-checks: read
+          permission-statuses: read
+
+      - name: Checkout
+        if: needs.prepare.outputs.status == 'upgraded'
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Download upgrade patch
+        if: needs.prepare.outputs.status == 'upgraded'
+        uses: actions/download-artifact@v4
+        with:
+          name: bw-upgrade
+          path: ${{ runner.temp }}/bw-upgrade
+
+      # Paths are checked from the repository root, whatever app_directory is.
+      - name: Apply patch and check paths
+        if: needs.prepare.outputs.status == 'upgraded'
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          git apply --index --binary "$RUNNER_TEMP/bw-upgrade/upgrade.patch"
+          if git -c status.relativePaths=false diff --cached --name-only --no-renames \
+              | grep -E '(^|/)(\.git|\.github|\.husky)(/|$)|(^|/)\.env|(^|/)\.npmrc$|(^|/)\.pnpmfile\.cjs$|(^|/)\.yarnrc' ; then
+            echo "::error::Upgrade changed protected paths"; exit 1
+          fi
+
+      - name: Open upgrade pull request
+        if: needs.prepare.outputs.status == 'upgraded'
+        id: pr
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          BRANCH: ${{ needs.prepare.outputs.branch }}
+          RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
+          REPOSITORY: ${{ github.repository }}
+          BASE: ${{ github.event.repository.default_branch }}
+          LABELS: ${{ needs.prepare.outputs.labels }}
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          git switch -c "$BRANCH"
+          git -c core.hooksPath=/dev/null \
+              -c user.name="brightweb-upgrader[bot]" \
+              -c user.email="brightweb-upgrader[bot]@users.noreply.github.com" \
+              commit --no-verify -m "chore: upgrade BrightWeb to $RELEASE_ID"
+          git -c core.hooksPath=/dev/null \
+              -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" \
+              push --no-verify origin "HEAD:refs/heads/$BRANCH"
+          {
+            echo "Automated BrightWeb upgrade to \`$RELEASE_ID\`."
+            echo
+            echo '```json'
+            jq '{status, packageChanges, migrations, managedFiles, review}' "$RUNNER_TEMP/bw-upgrade/bw-result.json"
+            echo '```'
+            echo
+            echo "Migrations are appended to the repository only. They reach a database through this repository's existing deployment pipeline, after review where required."
+          } > "$RUNNER_TEMP/pr-body.md"
+          url="$(gh pr create --repo "$REPOSITORY" --base "$BASE" --head "$BRANCH" --title "BrightWeb upgrade $RELEASE_ID" --body-file "$RUNNER_TEMP/pr-body.md")"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          IFS=',' read -ra labels <<<"$LABELS"
+          for label in "${labels[@]}"; do
+            gh pr edit "$url" --add-label "$label" || echo "::warning::Label $label is missing in this repository"
+          done
+
+      - name: Enable auto-merge for eligible upgrades
+        if: needs.prepare.outputs.status == 'upgraded' && needs.prepare.outputs.review_required == 'false' && inputs.auto_merge == 'true'
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          URL: ${{ steps.pr.outputs.url }}
+        run: gh pr merge "$URL" --auto --squash
+
+      # Success means the upgrade PR passed this repository's own required
+      # checks. Merging and deploying stay with branch protection and the
+      # existing deployment pipeline.
+      - name: Wait for required checks
+        timeout-minutes: ${{ inputs.checks_timeout_minutes }}
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          URL: ${{ steps.pr.outputs.url || needs.prepare.outputs.existing_url }}
+        run: |
+          set -euo pipefail
+          sleep 20
+          gh pr checks "$URL" --required --watch --fail-fast

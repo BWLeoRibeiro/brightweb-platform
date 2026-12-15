@@ -8,6 +8,7 @@
     "check:package-changesets": "node ./scripts/check-package-changesets.mjs",
     "check:compatibility-set": "node ./scripts/validate-compatibility-set.mjs",
     "check:create-bw-app-templates": "node ./scripts/check-create-bw-app-templates.mjs",
+    "check:distribution-registry": "node ./scripts/distribution/check-registry.mjs",
     "check:module-manifest": "node ./scripts/validate-module-manifest.mjs",
     "check:packed-release": "node ./scripts/check-packed-release.mjs",
     "changeset": "changeset",
@@ -35,10 +36,11 @@
     "lint:docs": "pnpm --filter dev-docs lint",
     "db:sync": "node scripts/sync-db-module-migrations.mjs --write",
     "check:db-module-parity": "node scripts/sync-db-module-migrations.mjs --check",
+    "test:database:crm": "node --experimental-strip-types --loader ./tests/support/ts-extension-loader.mjs tests/database/crm-report-aggregates.mjs",
     "test:database:admin": "node tests/database/admin-profile-visibility.mjs",
     "test:database": "node tests/integration/invitation-transactions.mjs",
     "test:consumer": "node tests/e2e/generated-app-smoke.mjs --real-backend",
-    "verify:release": "pnpm release:check && pnpm check:module-manifest && pnpm check:base-contract && pnpm check:compatibility-set && pnpm check:create-bw-app-templates && pnpm check:db-module-parity && pnpm lint && pnpm lint:docs && pnpm test && pnpm test:database && pnpm test:database:admin && pnpm check:packed-release && pnpm build && pnpm build:docs && pnpm test:runtime && pnpm test:consumer && pnpm audit --prod --audit-level high",
+    "verify:release": "pnpm release:check && pnpm check:distribution-registry && pnpm check:module-manifest && pnpm check:base-contract && pnpm check:compatibility-set && pnpm check:create-bw-app-templates && pnpm check:db-module-parity && pnpm lint && pnpm lint:docs && pnpm test && pnpm test:database && pnpm test:database:crm && pnpm test:database:admin && pnpm check:packed-release && pnpm build && pnpm --filter brightweb-operations lint && pnpm --filter brightweb-operations build && pnpm build:docs && node scripts/check-docs-runtime-files.mjs && pnpm test:runtime && pnpm test:consumer && pnpm audit --prod --audit-level high",
     "test:runtime": "node tests/e2e/generated-app-smoke.mjs"
   },
   "devDependencies": {

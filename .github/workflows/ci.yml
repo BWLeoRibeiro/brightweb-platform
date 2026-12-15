@@ -54,6 +54,9 @@ jobs:
         if: github.head_ref != 'changeset-release/main'
         run: pnpm check:package-changesets --base "${{ github.event_name == 'pull_request' && github.base_ref || github.event.before }}"
 
+      - name: Validate client registry
+        run: pnpm check:distribution-registry
+
       - name: Check module manifests
         run: pnpm check:module-manifest
 
@@ -85,6 +88,11 @@ jobs:
 
       - name: Build starter app
         run: pnpm build
+
+      - name: Verify Operations
+        run: |
+          pnpm --filter brightweb-operations lint
+          pnpm --filter brightweb-operations build
 
       - name: Build docs
         run: pnpm build:docs
@@ -152,6 +160,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Execute database permissions, transactions and upgrades
         run: pnpm test:database
+      - name: Compare CRM report results and permissions on fresh and upgraded databases
+        run: pnpm test:database:crm
 
   required-verification:
     if: always()

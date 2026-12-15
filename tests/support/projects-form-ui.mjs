@@ -6,3 +6,5 @@ export function useRouter() { return { refresh() { globalThis.projectsFormRefres
 export const toast={success(message) { globalThis.projectsFormMessages?.push(message); },error(message) { globalThis.projectsFormMessages?.push(message); }};
 export const sheetBodyClassName='',sheetFooterClassName='',sheetHeaderClassName='',sheetShellClassName='';
 export const sheetAccentTextareaClassName='',sheetDatePickerButtonClassName='',sheetEditControlClassName='',sheetFieldLabelClassName='',sheetSectionClassName='',sheetSectionEditingClassName='',sheetSectionHeaderClassName='',sheetSectionHeaderEditingClassName='',sheetSectionTitleClassName='',sheetViewControlClassName='';
+
+export const AlertDialog='AlertDialog',AlertDialogAction='AlertDialogAction',AlertDialogCancel='AlertDialogCancel',AlertDialogContent='AlertDialogContent',AlertDialogDescription='AlertDialogDescription',AlertDialogFooter='AlertDialogFooter',AlertDialogHeader='AlertDialogHeader',AlertDialogTitle='AlertDialogTitle';

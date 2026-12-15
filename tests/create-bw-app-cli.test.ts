@@ -760,7 +760,7 @@ test("bw add projects resolves orgs, writes overlays, migrations, and manifest s
   const release = await readJson(path.join(REPO_ROOT, "brightweb-release.json"));
   assert.equal(updated.modules.orgs.version, release.packages["@brightweblabs/module-orgs"]);
   assert.equal(updated.modules.projects.version, release.packages["@brightweblabs/module-projects"]);
-  assert.equal(updated.migrationCursor.projects, "20261015143936_client_task_collaboration.sql");
+  assert.equal(updated.migrationCursor.projects, "20261214130000_project_task_select_rls_initplan.sql");
   assert.match(await fs.readFile(path.join(targetDir, "app", "globals.css"), "utf8"), /@source "\.\.\/node_modules\/@brightweblabs\/module-projects\/src";/);
   assert.match(
     await fs.readFile(path.join(targetDir, "config", "module-toolbar-controls.tsx"), "utf8"),
@@ -904,20 +904,14 @@ test("bw upgrade appends only unapplied migrations and preserves drifted scaffol
   await writeJson(manifestPath, manifest);
   const migrationsDir = path.join(targetDir, "supabase", "migrations");
   for (const name of await fs.readdir(migrationsDir)) {
-    if (
-      name.includes("_crm__20260316092010_")
-      || name.includes("_crm__20260421201523_")
-      || name.includes("_crm__20260724120000_")
-      || name.includes("_crm__20260731130200_")
-      || name.includes("_crm__20260816120000_")
-      || name.includes("_crm__20260906101616_")
-    ) await fs.rm(path.join(migrationsDir, name));
+    if (name.includes("_crm__") && name.split("_crm__")[1] > manifest.migrationCursor.crm) await fs.rm(path.join(migrationsDir, name));
   }
   const starterPath = path.join(targetDir, "app", "(shell)", "crm", "page.tsx");
   await fs.appendFile(starterPath, "\n// app-owned drift\n");
 
   const result = await upgradeBrightwebApp("crm", { targetDir, refreshStarters: true }, { workspaceRoot: REPO_ROOT, fetchImpl: mockNpmFetch });
-  assert.equal(result.migrationPlan.writes.length, 6);
+  assert.equal(result.migrationPlan.writes.length, 8);
+  assert.equal(result.migrationPlan.writes.at(-1)?.originalFileName, "20261214125000_crm_contact_staff_policy_initplan.sql");
   assert.ok(result.drifted.includes("app/(shell)/crm/page.tsx"));
   assert.match(await fs.readFile(starterPath, "utf8"), /app-owned drift/);
   const appended = await fs.readFile(result.migrationPlan.writes[0].targetPath, "utf8");
@@ -963,6 +957,10 @@ test("bw upgrade stops at a safe enforcement boundary and requires explicit dest
   const projectPermissionsMigration = "20260815133000_project_admin_creation_and_task_permissions.sql";
   const relationshipMigration = "20261015135430_enforce_task_milestone_project.sql";
   const clientTaskMigration = "20261015143936_client_task_collaboration.sql";
+  const optionalResponseMigration = "20261018150603_optional_client_task_response.sql";
+  const deleteClientTasksMigration = "20261018170000_delete_client_tasks.sql";
+  const tasksDashboardMigration = "20261214121000_tasks_dashboard_rpc.sql";
+  const taskPolicyMigration = "20261214130000_project_task_select_rls_initplan.sql";
   const firstPhase = await upgradeBrightwebApp(
     "projects",
     { targetDir, refreshStarters: true },
@@ -980,6 +978,10 @@ test("bw upgrade stops at a safe enforcement boundary and requires explicit dest
     projectPermissionsMigration,
     relationshipMigration,
     clientTaskMigration,
+    optionalResponseMigration,
+    deleteClientTasksMigration,
+    tasksDashboardMigration,
+    taskPolicyMigration,
   ]);
   assert.ok(firstPhase.plan.packageUpdates.some((entry) => entry.packageName === "@brightweblabs/module-projects"));
   assert.ok(firstPhase.plan.fileWrites.some((entry) => entry.relativePath === setupRoute));
@@ -1001,10 +1003,14 @@ test("bw upgrade stops at a safe enforcement boundary and requires explicit dest
     projectPermissionsMigration,
     relationshipMigration,
     clientTaskMigration,
+    optionalResponseMigration,
+    deleteClientTasksMigration,
+    tasksDashboardMigration,
+    taskPolicyMigration,
   ]);
   const boundedDoctor = await doctorBrightwebApp({ targetDir }, { workspaceRoot: REPO_ROOT });
   assert.equal(boundedDoctor.checks.find((entry: { id: string }) => entry.id === "migration-provenance-projects")?.status, "PASS");
-  assert.match(boundedDoctor.checks.find((entry: { id: string }) => entry.id === "migration-deferred-projects")?.message ?? "", /6 later package migrations/);
+  assert.match(boundedDoctor.checks.find((entry: { id: string }) => entry.id === "migration-deferred-projects")?.message ?? "", /10 later package migrations/);
 
   const cleanupPhase = await upgradeBrightwebApp(
     "projects",
@@ -1013,10 +1019,10 @@ test("bw upgrade stops at a safe enforcement boundary and requires explicit dest
   );
   assert.deepEqual(
     cleanupPhase.migrationPlan.writes.map((entry) => entry.originalFileName),
-    [identityCleanupMigration, nextStepsCleanupMigration, memberRolesMigration, projectPermissionsMigration, relationshipMigration, clientTaskMigration],
+    [identityCleanupMigration, nextStepsCleanupMigration, memberRolesMigration, projectPermissionsMigration, relationshipMigration, clientTaskMigration, optionalResponseMigration, deleteClientTasksMigration, tasksDashboardMigration, taskPolicyMigration],
   );
   upgradedManifest = await readJson(manifestPath);
-  assert.equal(upgradedManifest.migrationCursor.projects, clientTaskMigration);
+  assert.equal(upgradedManifest.migrationCursor.projects, taskPolicyMigration);
 });
 
 test("bw upgrade rejects ambiguous, unknown, and backwards migration cutoffs before writing", async (t) => {

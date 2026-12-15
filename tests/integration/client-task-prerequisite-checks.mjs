@@ -14,12 +14,13 @@ export async function checkClientTaskMigrationPrerequisites({ cluster, check, ro
   try {
     await db.query("SET statement_timeout='15s'");
     await initializeSupabaseSchema(db);
-    const history = [], identity = [], relationships = [], feature = [];
+    const history = [], identity = [], relationships = [], feature = [], followups = [];
     for (const module of ['core', 'admin', 'orgs', 'projects']) {
       const folder = path.join(root, 'packages/create-bw-app/template/supabase/modules', module, 'migrations');
       for (const file of (await readdir(folder)).filter(file => file.endsWith('.sql')).sort()) {
         const entry = { file, sql: await readFile(path.join(folder, file), 'utf8') };
-        if (file.includes('_client_task_collaboration.sql')) feature.push(entry);
+        if (file.includes('_optional_client_task_response.sql') || file.includes('_delete_client_tasks.sql')) followups.push(entry);
+        else if (file.includes('_client_task_collaboration.sql')) feature.push(entry);
         else if (file.includes('_enforce_task_milestone_project.sql')) relationships.push(entry);
         else if (file.startsWith('20261014183138')) identity.push(entry);
         else history.push(entry);
@@ -101,6 +102,10 @@ export async function checkClientTaskMigrationPrerequisites({ cluster, check, ro
     } finally { await browser.end(); }
     await check('client-task SQL retry after exact prerequisites succeeds and keeps existing rows internal/private', async () => {
       await db.query(feature[0].sql);
+      const legacyResponse = ` ${'x'.repeat(20000)} `;
+      await db.query('INSERT INTO bw_projects_private.submissions(task_id,sequence,task_revision,publication_generation,response) VALUES($1,1,1,1,$2)', [task, legacyResponse]);
+      for (const entry of followups) await db.query(entry.sql);
+      assert.equal((await db.query('SELECT response FROM bw_projects_private.submissions WHERE task_id=$1', [task])).rows[0].response, legacyResponse, 'upgrading preserves previously valid padded responses');
       await db.query('SELECT public.assert_profile_auth_identity_v1()');
       assert.deepEqual((await db.query('SELECT task_kind,client_publication,title,description,status FROM project_tasks WHERE id=$1', [task])).rows,
         [{ task_kind: 'internal', client_publication: 'draft', title: 'Existing private title', description: 'Existing private notes', status: 'in_progress' }]);
