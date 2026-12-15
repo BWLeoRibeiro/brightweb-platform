@@ -1,5 +1,13 @@
 # @brightweblabs/theme
 
+## 0.8.5
+
+### Patch Changes
+
+- e220c5b: Update package repository URLs to `BrightWeb-HQ/brightweb-platform` after the GitHub owner transfer.
+- 544eaa1: Include the MIT license and applicable upstream notices in published packages. New apps receive BRIGHTWEB-NOTICES.md. Updates to apps with a BrightWeb manifest add missing notices and preserve existing local notices.
+- 17fbd84: Use neutral examples in public release notes, fixtures and project interface copy. Existing package exports remain available.
+
 ## 0.8.4
 
 ### Patch Changes

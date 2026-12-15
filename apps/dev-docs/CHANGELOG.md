@@ -1,5 +1,15 @@
 # dev-docs
 
+## 0.0.28
+
+### Patch Changes
+
+- Updated dependencies [e220c5b]
+- Updated dependencies [544eaa1]
+- Updated dependencies [17fbd84]
+  - @brightweblabs/theme@0.8.5
+  - @brightweblabs/ui@1.5.8
+
 ## 0.0.27
 
 ### Patch Changes

@@ -1,5 +1,34 @@
 # @brightweblabs/module-projects
 
+## 0.21.1
+
+### Patch Changes
+
+- 6e16f1b: Keep Portuguese day and month labels numeric in Projects and the CRM contacts table across runtime locale updates.
+- e220c5b: Update package repository URLs to `BrightWeb-HQ/brightweb-platform` after the GitHub owner transfer.
+- 6e16f1b: Let organization members mark tasks ready for staff review with or without a written answer. Clarify the client readiness state and include a forward database migration that preserves submission history and staff acceptance.
+
+  Align member task rails with the shared task sections and fixed action footer, preserve authorized staff data during refresh to prevent flashing, and show recipient filters only for mixed task lists.
+
+  Allow project managers to permanently delete member tasks through a confirmed, revision-checked workflow that removes submissions and review history and supports safe retries.
+
+  Simplify member task rails into task, assignment and planning; move access and visibility actions into secondary disclosures and use plain visibility wording.
+
+- 544eaa1: Include the MIT license and applicable upstream notices in published packages. New apps receive BRIGHTWEB-NOTICES.md. Updates to apps with a BrightWeb manifest add missing notices and preserve existing local notices.
+- 17fbd84: Use neutral examples in public release notes, fixtures and project interface copy. Existing package exports remain available.
+- 6e16f1b: Load the tasks dashboard with one database call instead of 22. A new forward Projects migration adds `get_tasks_dashboard`, an invoker-rights function, so row-level security, profile scoping, sorting, paging limits and counts stay the same. Databases that have not applied the migration yet keep using the previous queries until they do.
+- Updated dependencies [e220c5b]
+- Updated dependencies [9991b23]
+- Updated dependencies [544eaa1]
+- Updated dependencies [17fbd84]
+- Updated dependencies [9991b23]
+  - @brightweblabs/app-shell@0.16.6
+  - @brightweblabs/core-auth@0.12.4
+  - @brightweblabs/infra@0.7.1
+  - @brightweblabs/module-orgs@0.7.7
+  - @brightweblabs/theme@0.8.5
+  - @brightweblabs/ui@1.5.8
+
 ## 0.21.0
 
 ### Minor Changes
