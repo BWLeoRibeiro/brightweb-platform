@@ -4,6 +4,7 @@ import {
   getProjectClientTaskWorkbench,
   listClientProjectTasks,
   manageProjectClientTask,
+  deleteProjectClientTask,
 } from "./client-tasks";
 import {
   createClientProjectTaskPostHandler,
@@ -19,6 +20,7 @@ const dependencies = {
   getProjectClientTaskWorkbench,
   listClientProjectTasks,
   manageProjectClientTask,
+  deleteProjectClientTask,
 };
 
 export const handleClientProjectTasksGetRequest = createClientProjectTasksGetHandler(dependencies);

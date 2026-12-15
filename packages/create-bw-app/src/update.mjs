@@ -136,6 +136,46 @@ async function resolvePublishedBrightwebVersions(installedBrightwebPackages, opt
   return resolvedVersions;
 }
 
+// Exact release-set targets replace the npm `latest` lookup. Every installed
+// shared package must be named, and no automated upgrade may move backwards.
+// The version actually installed for packageName, looking in node_modules
+// from the app directory upwards (hoisted installs), or null.
+async function readInstalledPackageVersion(targetDir, packageName) {
+  let dir = path.resolve(targetDir);
+  while (true) {
+    try {
+      const manifest = JSON.parse(await fs.readFile(path.join(dir, "node_modules", packageName, "package.json"), "utf8"));
+      return semver.valid(manifest.version);
+    } catch {}
+    const parent = path.dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+}
+
+async function resolveReleaseSetVersions(installedBrightwebPackages, releaseSetPackages, targetDir) {
+  const versions = {};
+  for (const [packageName, version] of Object.entries(releaseSetPackages)) {
+    if (packageName.startsWith("@brightweblabs/")) versions[packageName] = version;
+  }
+  const problems = [];
+  for (const [packageName, details] of installedBrightwebPackages.entries()) {
+    const target = versions[packageName];
+    if (!target) { problems.push(`${packageName} is installed but not part of the release set`); continue; }
+    // Only registry ranges are upgraded; file:, link:, npm: aliases, git and
+    // tags stay with whoever pinned them.
+    const declared = semver.validRange(details.version) ? semver.minVersion(details.version)?.version : null;
+    if (!declared) { problems.push(`${packageName} uses a non-registry spec (${details.version}); upgrade it manually`); continue; }
+    const installed = await readInstalledPackageVersion(targetDir, packageName);
+    const current = installed && semver.gt(installed, declared) ? installed : declared;
+    if (semver.lt(target, current)) {
+      problems.push(`${packageName} would move backwards from ${installed && current === installed ? `installed ${installed}` : details.version} to ${target}`);
+    }
+  }
+  if (problems.length) throw new Error(`Upgrade blocked before writes: release set does not fit this app.\n${problems.join("\n")}`);
+  return versions;
+}
+
 function parseConfiguredModules(content) {
   const enabledModules = [];
 
@@ -505,7 +545,13 @@ export async function buildBrightwebAppUpdatePlan(argvOptions = {}, runtimeOptio
   const packageManager = detectPackageManager(argvOptions.packageManager || runtimeOptions.packageManager);
   const installedModules = detectInstalledModules(installedBrightwebPackagesMap);
   const versionMap = await getVersionMap(workspaceRoot);
-  const brightwebVersionOverrides = dependencyMode === "published"
+  const releaseSet = argvOptions.releaseSetPackages || runtimeOptions.releaseSetPackages;
+  if (releaseSet && dependencyMode !== "published") {
+    throw new Error("--release-set upgrades apps that install published BrightWeb packages; workspace-linked apps follow the workspace.");
+  }
+  const brightwebVersionOverrides = dependencyMode === "published" && releaseSet
+    ? await resolveReleaseSetVersions(installedBrightwebPackagesMap, releaseSet, targetDir)
+    : dependencyMode === "published"
     ? await resolvePublishedBrightwebVersions(installedBrightwebPackagesMap, {
       fetchImpl: runtimeOptions.fetchImpl,
       fallbackVersionMap: versionMap,

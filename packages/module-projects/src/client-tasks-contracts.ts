@@ -82,6 +82,8 @@ export type StaffClientTaskActionRequest =
   | ActionRequest<"publish" | "withdraw", Record<string, never>>
   | ActionRequest<"return" | "accept", { submissionSequence: number; feedback: string }>;
 
+export type DeleteClientTaskRequest = ActionRequest<"delete", Record<string, never>>;
+
 export const CLIENT_TASK_LIMITS = {
   title: 240,
   instructions: 20_000,
@@ -152,12 +154,18 @@ export function parseClientTaskActionRequest(value: unknown): ClientTaskActionRe
   if (item.action === "start") return { ...common, action: "start", input: exact(item.input, []) as Record<string, never> };
   if (item.action === "submit") {
     const input = exact(item.input, ["response"]);
-    return { ...common, action: "submit", input: { response: text(input.response, CLIENT_TASK_LIMITS.response, true) } };
+    const response = text(input.response, CLIENT_TASK_LIMITS.response);
+    return { ...common, action: "submit", input: { response: response.trim() ? response : "" } };
   }
   return invalid();
 }
 
 export function parseStaffClientTaskActionRequest(value: unknown): StaffClientTaskActionRequest {
+  const request = parseStaffClientTaskMutation(value);
+  return request.action === "delete" ? invalid() : request;
+}
+
+export function parseStaffClientTaskMutation(value: unknown): StaffClientTaskActionRequest | DeleteClientTaskRequest {
   const item = exact(value, ["requestId", "expectedRevision", "action", "input"]);
   const requestId = uuid(item.requestId);
   if (item.action === "create") {
@@ -166,7 +174,7 @@ export function parseStaffClientTaskActionRequest(value: unknown): StaffClientTa
   }
   const common = { requestId, expectedRevision: integer(item.expectedRevision, 0) };
   if (item.action === "configure") return { ...common, action: "configure", input: configuration(item.input) };
-  if (item.action === "publish" || item.action === "withdraw") return { ...common, action: item.action, input: exact(item.input, []) as Record<string, never> };
+  if (item.action === "publish" || item.action === "withdraw" || item.action === "delete") return { ...common, action: item.action, input: exact(item.input, []) as Record<string, never> };
   if (item.action === "return" || item.action === "accept") {
     const input = exact(item.input, ["submissionSequence", "feedback"]);
     return { ...common, action: item.action, input: { submissionSequence: integer(input.submissionSequence, 1), feedback: text(input.feedback, CLIENT_TASK_LIMITS.feedback, item.action === "return") } };

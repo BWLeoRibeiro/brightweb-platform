@@ -389,6 +389,15 @@ export const tables = {
 
 export const rpcResults = {
   current_global_role: "admin",
+  get_tasks_dashboard: {
+    total: 3,
+    due_this_week: 1,
+    overdue: 1,
+    blocked: 1,
+    attention_total: 3,
+    tasks: [projectTasks[0], projectTasks[2], projectTasks[1]],
+    attention_tasks: [projectTasks[2], projectTasks[0], projectTasks[1]],
+  },
   log_app_activity_event: null,
   get_project_client_access_summary: [],
   get_project_access_configuration: { mode: "hidden", organizations: [] },

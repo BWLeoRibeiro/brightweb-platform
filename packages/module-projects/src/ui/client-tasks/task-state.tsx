@@ -5,8 +5,9 @@ const WORKFLOW_LABELS: Record<ClientTask["workflow"], string> = {
   open: copy.open, in_progress: copy.inProgress, submitted: copy.submitted, returned: copy.returned, accepted: copy.accepted,
 };
 
-export function ClientTaskState({ task }: { task: Pick<ClientTask, "workflow"> }) {
-  return <span className="rounded-full border border-border bg-muted/40 px-2.5 py-1 text-meta font-semibold">{WORKFLOW_LABELS[task.workflow]}</span>;
+export function ClientTaskState({ task, perspective = "staff" }: { task: Pick<ClientTask, "workflow">; perspective?: "staff" | "client" }) {
+  const label = perspective === "client" && task.workflow === "submitted" ? copy.readyForReview : WORKFLOW_LABELS[task.workflow];
+  return <span className="rounded-full border border-border bg-muted/40 px-2.5 py-1 text-meta font-semibold">{label}</span>;
 }
 
 export function ClientTaskResourceMessage({ state, refresh }: { state: string; refresh: () => Promise<void> }) {

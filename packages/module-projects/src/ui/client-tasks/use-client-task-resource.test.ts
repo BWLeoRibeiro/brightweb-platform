@@ -78,3 +78,61 @@ test("older task reads cannot restore content after a later access denial", asyn
     Object.assign(globalThis, { window: previousWindow, document: previousDocument });
   }
 });
+
+test("staff refresh retains the open view while pending but clears denied or failed reads", async () => {
+  const previousWindow = globalThis.window;
+  const previousDocument = globalThis.document;
+  Object.assign(globalThis, { window: new EventTarget(), document: new EventTarget(), IS_REACT_ACT_ENVIRONMENT: true });
+  let read = () => Promise.resolve(Response.json({ data: [{ response: "authorized staff content" }] }));
+  const request = () => read();
+  let resource!: ReturnType<typeof useClientTaskResource<Array<{ response: string }>>>;
+  function Probe() { resource = useClientTaskResource("/tasks", request, { retainDataOnRefresh: true }); return null; }
+  let renderer: ReturnType<typeof create> | undefined;
+  try {
+    await act(async () => { renderer = create(createElement(Probe)); });
+    for (const status of [401, 403, 404, 500]) {
+      read = () => Promise.resolve(Response.json({ data: [{ response: "authorized staff content" }] }));
+      await act(async () => { await resource.refresh(); });
+      let finish!: (response: Response) => void;
+      read = () => new Promise<Response>((resolve) => { finish = resolve; });
+      let pending!: Promise<void>;
+      await act(async () => { pending = resource.refresh(); });
+      assert.equal(resource.state, "ready");
+      assert.equal(resource.data?.[0]?.response, "authorized staff content", "pending refresh must not blank the open rail");
+      await act(async () => { finish(Response.json({}, { status })); await pending; });
+      assert.equal(resource.data, null, "retention must end when access or the authorized read fails");
+      assert.equal(resource.state, status === 500 ? "error" : "unavailable");
+    }
+  } finally {
+    await act(async () => renderer?.unmount());
+    Object.assign(globalThis, { window: previousWindow, document: previousDocument });
+  }
+});
+
+test("changing staff task resources clears old content and ignores late retained reads", async () => {
+  const previousWindow = globalThis.window;
+  const previousDocument = globalThis.document;
+  Object.assign(globalThis, { window: new EventTarget(), document: new EventTarget(), IS_REACT_ACT_ENVIRONMENT: true });
+  const pending = new Map<string, (response: Response) => void>();
+  let defer = false;
+  const request = async (url: string) => defer ? new Promise<Response>((resolve) => pending.set(url, resolve)) : Response.json({ data: [url] });
+  let resource!: ReturnType<typeof useClientTaskResource<string[]>>;
+  function Probe({ url }: { url: string }) { resource = useClientTaskResource(url, request, { retainDataOnRefresh: true }); return null; }
+  let renderer: ReturnType<typeof create> | undefined;
+  try {
+    await act(async () => { renderer = create(createElement(Probe, { url: "/tasks/first" })); });
+    defer = true;
+    let oldRead!: Promise<void>;
+    await act(async () => { oldRead = resource.refresh(); });
+    await act(async () => { renderer!.update(createElement(Probe, { url: "/tasks/second" })); });
+    assert.equal(resource.data, null);
+    assert.equal(resource.state, "loading");
+    await act(async () => { pending.get("/tasks/first")!(Response.json({ data: ["old content"] })); await oldRead; });
+    assert.equal(resource.data, null, "late content from the previous project must not return");
+    await act(async () => { pending.get("/tasks/second")!(Response.json({ data: ["new content"] })); });
+    assert.deepEqual(resource.data, ["new content"]);
+  } finally {
+    await act(async () => renderer?.unmount());
+    Object.assign(globalThis, { window: previousWindow, document: previousDocument });
+  }
+});

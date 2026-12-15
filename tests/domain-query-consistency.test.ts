@@ -7,7 +7,8 @@ import { validateTaskDraft } from '../packages/module-projects/src/ui/task-form.
 
 function reportClient(contacts: number, organizations: number, options: { cap?: number; count?: boolean; failAfter?: number; truncateAt?: number; changeCount?: boolean; duplicate?: boolean } = {}) {
   const ranges: unknown[][] = [];
-  return { ranges, from(table: string) {
+  // Databases without the report aggregate migration use bounded row reads.
+  return { ranges, rpc: async () => ({ data: null, error: { code: 'PGRST202', message: 'Could not find the function public.get_crm_report_aggregates' } }), from(table: string) {
     let start = 0, end = 0;
     const size = ['crm_contacts', 'project_tasks'].includes(table) ? contacts : ['organizations', 'project_milestones'].includes(table) ? organizations : 0;
     const query: any = new Proxy({}, { get(_target, key) {

@@ -10,6 +10,7 @@ import { buildBrightwebAppUpdatePlan, reconcileDependencyInstallation } from "./
 import { resolveSafeRelativePath } from "./safe-path.mjs";
 import { scaffoldDrift } from "./scaffold.mjs";
 import { RETIRED_MODULE_STARTER_FILES } from "./constants.mjs";
+import { releaseSetUpgrade } from "./release-upgrade.mjs";
 
 const IDENTITY_CORE_MIGRATION = "20261014183138_protect_profile_identity.sql";
 const IDENTITY_DEPENDENT_MIGRATIONS = {
@@ -51,10 +52,17 @@ async function assertIdentityMigrationPrerequisites({ targetDir, catalog, migrat
   if (!coreFile || dependent.some(entry => path.basename(entry.targetPath) <= coreFile)) throw new Error(instruction);
 }
 
-const HELP = `Usage: bw upgrade [moduleKey] [options]\n\nOptions:\n  --target-dir <path>                 App directory (defaults to cwd)\n  --workspace-root <path>             BrightWeb workspace root\n  --through-migration <file>          Advance the named module only through this migration\n  --include-destructive-migrations    Explicitly include held destructive migrations\n  --allow-stale-fallback              Use baked-in versions if npm lookup fails\n  --install                           Install dependencies, including retrying a failed install\n  --refresh-starters                  Refresh unchanged starter files\n  --dry-run                           Print the upgrade plan without writing\n  --help                              Show this help`;
+const HELP = `Usage: bw upgrade [moduleKey] [options]\n\nOptions:\n  --target-dir <path>                 App directory (defaults to cwd)\n  --workspace-root <path>             BrightWeb workspace root\n  --through-migration <file>          Advance the named module only through this migration\n  --include-destructive-migrations    Explicitly include held destructive migrations\n  --allow-stale-fallback              Use baked-in versions if npm lookup fails\n  --install                           Install dependencies, including retrying a failed install\n  --refresh-starters                  Refresh unchanged starter files\n  --release-set <file>                Upgrade to the exact versions of one published release set (automation)\n  --result-file <file>                With --release-set, write a machine-readable upgrade result\n  --dry-run                           Print the upgrade plan without writing\n  --help                              Show this help`;
 
 export async function upgradeBrightwebApp(moduleKey, argvOptions = {}, runtimeOptions = {}) {
   if (argvOptions.help) { output.write(`${HELP}\n`); return { help: true }; }
+  if (argvOptions.releaseSet != null || argvOptions.resultFile != null) {
+    return releaseSetUpgrade(moduleKey, argvOptions, runtimeOptions, performUpgrade);
+  }
+  return performUpgrade(moduleKey, argvOptions, runtimeOptions);
+}
+
+async function performUpgrade(moduleKey, argvOptions, runtimeOptions) {
   const throughMigration = typeof argvOptions.throughMigration === "string"
     ? argvOptions.throughMigration.trim()
     : "";
@@ -197,7 +205,7 @@ export async function upgradeBrightwebApp(moduleKey, argvOptions = {}, runtimeOp
   for (const relativePath of drifted) output.write(`- drifted: ${relativePath}\n`);
   for (const relativePath of intentional) output.write(`- intent-protected: ${relativePath}\n`);
   for (const entry of plan.fileDeletes) output.write(`- obsolete managed file: ${entry.relativePath}\n`);
-  if (argvOptions.dryRun) return { dryRun: true, plan, migrationPlan, drifted, missing };
+  if (argvOptions.dryRun) return { dryRun: true, plan, migrationPlan, drifted, missing, intentional };
 
   for (const write of plan.fileWrites) {
     await fs.mkdir(path.dirname(write.targetPath), { recursive: true });
@@ -252,7 +260,7 @@ export async function upgradeBrightwebApp(moduleKey, argvOptions = {}, runtimeOp
     await reconcileDependencyInstallation({ ...plan, targetDir }, runtimeOptions, appManifest);
   }
   output.write(`Applied ${plan.fileWrites.length} managed change${plan.fileWrites.length === 1 ? "" : "s"}, removed ${plan.fileDeletes.length} obsolete managed file${plan.fileDeletes.length === 1 ? "" : "s"}, and added ${migrationPlan.appends.length} new migration${migrationPlan.appends.length === 1 ? "" : "s"}.\n`);
-  return { dryRun: false, plan, migrationPlan, drifted, missing };
+  return { dryRun: false, plan, migrationPlan, drifted, missing, intentional };
 }
 
 export { HELP as UPGRADE_HELP };

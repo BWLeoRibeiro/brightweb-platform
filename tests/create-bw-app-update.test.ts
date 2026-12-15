@@ -305,6 +305,9 @@ test("published platform scaffolds resolved supabase migrations for the selected
       "0028_core__20261014183138_protect_profile_identity.sql",
       "0029_admin__20261014183138_auth_verified_admin_acceptance.sql",
       "0030_orgs__20261014183138_auth_verified_organization_membership.sql",
+      "0031_crm__20261214120000_crm_report_aggregates.sql",
+      "0032_orgs__20261214124000_organization_staff_policy_initplan.sql",
+      "0033_crm__20261214125000_crm_contact_staff_policy_initplan.sql",
     ],
   );
 
@@ -419,6 +422,11 @@ test("projects scaffolding resolves organizations without CRM", async (t) => {
     "0042_orgs__20261014183138_auth_verified_organization_membership.sql",
     "0043_projects__20261015135430_enforce_task_milestone_project.sql",
     "0044_projects__20261015143936_client_task_collaboration.sql",
+    "0045_projects__20261018150603_optional_client_task_response.sql",
+    "0046_projects__20261018170000_delete_client_tasks.sql",
+    "0047_projects__20261214121000_tasks_dashboard_rpc.sql",
+    "0048_orgs__20261214124000_organization_staff_policy_initplan.sql",
+    "0049_projects__20261214130000_project_task_select_rls_initplan.sql",
   ]);
   assert.equal(migrations.some((fileName) => fileName.includes("_crm__")), false);
 

@@ -410,11 +410,71 @@ async function listAttentionTaskRows(
   return results.flat();
 }
 
+type TasksDashboardRpcResult = {
+  total: number;
+  due_this_week: number;
+  overdue: number;
+  blocked: number;
+  attention_total: number;
+  tasks: DashboardTaskRow[] | null;
+  attention_tasks: DashboardTaskRow[] | null;
+};
+
+const TASKS_DASHBOARD_RPC = "get_tasks_dashboard";
+
+function isMissingTasksDashboardRpc(error: { code?: string; message?: string } | null) {
+  if (!error) return false;
+  // PostgREST reports an unknown function as PGRST202; PostgreSQL as 42883.
+  if (error.code !== "PGRST202" && error.code !== "42883") return false;
+  return (error.message ?? "").includes(TASKS_DASHBOARD_RPC);
+}
+
 export async function getTasksDashboardData(
   supabase: SupabaseClient,
   profileId?: string,
   now = new Date(),
   options: TasksDashboardOptions = {},
+): Promise<DashboardTasksData> {
+  const page = Math.max(1, Math.floor(options.page ?? 1));
+  const pageSize = Math.min(DASHBOARD_TASK_PAGE_SIZE_MAX, Math.max(1, Math.floor(options.pageSize ?? DASHBOARD_TASK_PAGE_SIZE)));
+  const { data, error } = await supabase.rpc(TASKS_DASHBOARD_RPC, {
+    p_today: dateOnly(now),
+    p_next_7_days: dateOnly(now, 7),
+    p_profile_id: profileId || null,
+    p_limit: pageSize,
+    p_offset: (page - 1) * pageSize,
+  });
+  if (error) {
+    if (isMissingTasksDashboardRpc(error)) {
+      return getTasksDashboardDataFromQueries(supabase, profileId, now, page, pageSize);
+    }
+    throw new Error(error.message);
+  }
+
+  if (!data || typeof data !== "object") throw new Error("Tasks dashboard returned no data");
+  const result = data as TasksDashboardRpcResult;
+  const attentionRows = (result.attention_tasks ?? []).map(normalizeDashboardTask);
+  return buildTasksDashboardData({
+    generatedAt: now.toISOString(),
+    total: Number(result.total),
+    dueThisWeek: Number(result.due_this_week),
+    overdue: Number(result.overdue),
+    blocked: Number(result.blocked),
+    tasks: (result.tasks ?? []).map(normalizeDashboardTask),
+    attentionTotal: Number(result.attention_total),
+    attentionTasks: rankDashboardAttentionTasks(attentionRows, now).slice(0, DASHBOARD_ATTENTION_LIMIT),
+    page,
+    pageSize,
+  });
+}
+
+// Databases that have not applied the get_tasks_dashboard migration yet.
+async function getTasksDashboardDataFromQueries(
+  supabase: SupabaseClient,
+  profileId: string | undefined,
+  now: Date,
+  page: number,
+  pageSize: number,
 ): Promise<DashboardTasksData> {
   const today = dateOnly(now);
   const next7Days = dateOnly(now, 7);
@@ -431,8 +491,6 @@ export async function getTasksDashboardData(
     "projects(name, code)",
   ].join(", ");
 
-  const page = Math.max(1, Math.floor(options.page ?? 1));
-  const pageSize = Math.min(DASHBOARD_TASK_PAGE_SIZE_MAX, Math.max(1, Math.floor(options.pageSize ?? DASHBOARD_TASK_PAGE_SIZE)));
   const from = (page - 1) * pageSize;
   const tasksQuery = activeAssignedTasksQuery(supabase, profileId, taskColumns)
     .order("due_date", { ascending: true, nullsFirst: false })

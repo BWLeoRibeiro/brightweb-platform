@@ -54,23 +54,46 @@ export function useMemberTaskRecipients(task: StaffClientTask | null, organizati
 
 type Recipients = ReturnType<typeof useMemberTaskRecipients>;
 
-export function MemberTaskResponsibleField({ recipients, id }: { recipients: Recipients; id: string }) {
+export function MemberTaskResponsibleField({ recipients, id, label = copy.unifiedResponsible, hint = copy.memberAssigneeHint }: { recipients: Recipients; id: string; label?: string; hint?: string }) {
   return <div>
-    <label className={sheetFieldLabelClassName} htmlFor={id}>{copy.unifiedResponsible}</label>
+    <label className={sheetFieldLabelClassName} htmlFor={id}>{label}</label>
     <StyledSelect id={id} className="mt-1.5 w-full" value={recipients.responsibleProfileId} onChange={(event) => recipients.setResponsible(event.target.value)}>
       <option value="">{copy.noResponsible}</option>
       {recipients.responsibleOptions.map((member) => <option key={member.profileId} value={member.profileId}>{member.label}</option>)}
     </StyledSelect>
-    <p className="mt-1 text-meta text-muted-foreground">{copy.memberAssigneeHint}</p>
+    <p className="mt-1 text-meta text-muted-foreground">{hint}</p>
   </div>;
 }
 
-export function MemberTaskAudienceFields({ recipients, organizations, id }: { recipients: Recipients; organizations: ClientTaskWorkbench["organizations"]; id: string }) {
-  return <section className="space-y-4 rounded-xl border border-primary/15 bg-primary/[0.035] p-4" aria-label={copy.memberAccess}>
-    <h3 className="text-label font-semibold">{copy.memberAccess}</h3>
-    <div><label className={sheetFieldLabelClassName} htmlFor={`${id}-organization`}>{copy.organizationRecipient}</label><StyledSelect id={`${id}-organization`} className="mt-1.5 w-full" required value={recipients.organizationId} onChange={(event) => recipients.changeOrganization(event.target.value)}><option value="">{copy.selectOrganization}</option>{organizations.map((organization) => <option key={organization.id} value={organization.id}>{organization.name}</option>)}</StyledSelect></div>
+export function MemberTaskAudienceFields({ recipients, organizations, id, variant = "panel", showOrganization = true }: { recipients: Recipients; organizations: ClientTaskWorkbench["organizations"]; id: string; variant?: "panel" | "plain"; showOrganization?: boolean }) {
+  return <section className={variant === "panel" ? "space-y-4 rounded-xl border border-primary/15 bg-primary/[0.035] p-4" : "space-y-4"} aria-label={copy.memberAccess}>
+    {variant === "panel" ? <h3 className="text-label font-semibold">{copy.memberAccess}</h3> : null}
+    {showOrganization ? <div><label className={sheetFieldLabelClassName} htmlFor={`${id}-organization`}>{copy.organizationRecipient}</label><StyledSelect id={`${id}-organization`} className="mt-1.5 w-full" required value={recipients.organizationId} onChange={(event) => recipients.changeOrganization(event.target.value)}><option value="">{copy.selectOrganization}</option>{organizations.map((organization) => <option key={organization.id} value={organization.id}>{organization.name}</option>)}</StyledSelect></div> : null}
     <div><label className={sheetFieldLabelClassName} htmlFor={`${id}-audience`}>{copy.audience}</label><StyledSelect id={`${id}-audience`} className="mt-1.5 w-full" value={recipients.audienceMode} onChange={(event) => recipients.changeAudience(event.target.value as "all_eligible" | "selected")}><option value="all_eligible">{copy.allEligibleOption}</option><option value="selected">{copy.selectedPeople}</option></StyledSelect><p className="mt-1 text-meta text-muted-foreground">{copy.audienceHint}</p></div>
     {recipients.audienceMode === "selected" ? <fieldset className="space-y-2 rounded-xl border border-border bg-background p-3"><legend className="px-1 text-label font-semibold">{copy.audiencePeople}</legend>{recipients.eligibleClients.length === 0 ? <p className="text-meta text-muted-foreground">{copy.noEligibleClients}</p> : recipients.eligibleClients.map((member) => <label key={member.profileId} className="flex min-h-11 items-center gap-3 text-body"><Checkbox checked={recipients.validSelection.includes(member.profileId)} onChange={(event) => recipients.toggleMember(member.profileId, event.target.checked)} />{member.label}</label>)}</fieldset> : null}
     <p className="text-meta text-muted-foreground">{copy.responsibleHint}</p>
   </section>;
+}
+
+
+export function MemberTaskAssignmentFields({ recipients, organizations, id, responsibleId = `${id}-responsible` }: {
+  recipients: Recipients;
+  organizations: ClientTaskWorkbench["organizations"];
+  id: string;
+  responsibleId?: string;
+}) {
+  return <>
+    <div>
+      <label className={sheetFieldLabelClassName} htmlFor={`${id}-organization`}>{copy.organization}</label>
+      <StyledSelect id={`${id}-organization`} className="mt-1.5 w-full" required value={recipients.organizationId} onChange={(event) => recipients.changeOrganization(event.target.value)}>
+        <option value="">{copy.selectOrganization}</option>
+        {organizations.map((organization) => <option key={organization.id} value={organization.id}>{organization.name}</option>)}
+      </StyledSelect>
+    </div>
+    <MemberTaskResponsibleField recipients={recipients} id={responsibleId} label={copy.assignmentQuestion} hint={copy.assignmentHint} />
+    <details className="border-t border-border pt-3">
+      <summary className="cursor-pointer text-label font-semibold text-muted-foreground">{copy.additionalAccess}</summary>
+      <div className="mt-3"><MemberTaskAudienceFields recipients={recipients} organizations={organizations} id={id} variant="plain" showOrganization={false} /></div>
+    </details>
+  </>;
 }

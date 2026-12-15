@@ -22,6 +22,7 @@ export async function checkClientTasks({ db, connect, check, root }) {
     'public.act_on_current_client_project_task(uuid,uuid,uuid,integer,text,jsonb)',
     'public.get_project_client_task_workbench(uuid)',
     'public.manage_project_client_task(uuid,uuid,uuid,integer,text,jsonb)',
+    'public.delete_project_client_task(uuid,uuid,uuid,integer)',
   ];
   async function session(user) {
     const client = await connect('authenticated');
@@ -54,6 +55,7 @@ export async function checkClientTasks({ db, connect, check, root }) {
   const workbench = async (actor, project) => (await actor.client.query('SELECT public.get_project_client_task_workbench($1) AS value', [project])).rows[0].value;
   const manage = async (actor, project, task, action, input = {}, requestId = randomUUID(), revision = task?.revision ?? null) => (await actor.client.query('SELECT public.manage_project_client_task($1,$2,$3,$4,$5,$6) AS value', [project, task?.id ?? null, requestId, revision, action, input])).rows[0].value;
   const act = async (actor, project, task, action, input = {}, requestId = randomUUID(), revision = task.revision) => (await actor.client.query('SELECT public.act_on_current_client_project_task($1,$2,$3,$4,$5,$6) AS value', [project, task.id, requestId, revision, action, input])).rows[0].value;
+  const remove = async (actor, project, task, requestId = randomUUID(), revision = task.revision) => (await actor.client.query('SELECT public.delete_project_client_task($1,$2,$3,$4) AS value', [project, task.id, requestId, revision])).rows[0].value;
   const persisted = async task => (await db.query('SELECT * FROM public.project_tasks WHERE id=$1', [task.id])).rows[0];
   async function deniedWrite(promise) {
     const outcome = await promise.then(result => ({ result }), error => ({ error }));
@@ -83,6 +85,40 @@ export async function checkClientTasks({ db, connect, check, root }) {
   }
 
   try {
+    await check('member task deletion is manager-only, revision-bound, permanent and safely retryable', async () => {
+      const f = await fixture();
+      const createKey = randomUUID();
+      const create = key => manage(owner, f.project, null, 'create', f.config(), key);
+      let task = await manage(owner, f.project, await create(createKey), 'publish');
+      task = await act(f.customer, f.project, task, 'submit', { response: 'Submission to remove' });
+      for (const actor of [contributor, observer, unrelated, f.customer]) {
+        await assert.rejects(remove(actor, f.project, task), denied);
+      }
+      await assert.rejects(remove(owner, f.project, task, randomUUID(), task.revision - 1), conflict);
+      assert.equal((await persisted(task)).id, task.id);
+      const key = randomUUID();
+      assert.equal(await remove(owner, f.project, task, key), task.id);
+      assert.equal(await remove(owner, f.project, task, key), task.id, 'retry returns the content-free receipt');
+      await assert.rejects(remove(owner, f.project, task, key, task.revision + 1), conflict);
+      await assert.rejects(create(createKey), conflict, 'delayed creation cannot resurrect a deleted task');
+      await assert.rejects(create(key), conflict, 'delete receipt reserves the key across actions');
+      const retired = (await db.query('SELECT task_id,fingerprint FROM bw_projects_private.requests WHERE project_id=$1 AND request_id<>$2', [f.project, key])).rows;
+      assert.equal(retired.length, 3);
+      for (const row of retired) assert.deepEqual(row, { task_id: null, fingerprint: {} });
+      assert.equal(await persisted(task), undefined);
+      for (const table of ['task_bindings', 'submissions', 'requests']) {
+        assert.equal((await db.query(`SELECT count(*)::int n FROM bw_projects_private.${table} WHERE task_id=$1`, [task.id])).rows[0].n, 0);
+      }
+      assert.deepEqual(await list(f.customer, f.project), []);
+      assert.deepEqual((await workbench(owner, f.project)).tasks, []);
+      await admin.client.query('SELECT sync_project_members_exact($1,$2,$3)', [f.project, JSON.stringify([{ profile_id: admin.profile, role: 'owner' }]), admin.profile]);
+      await assert.rejects(remove(owner, f.project, task, key), denied, 'retries recheck current access');
+      const draft = await f.create({}, admin);
+      assert.equal(await remove(admin, f.project, draft), draft.id);
+      const internal = randomUUID();
+      await admin.client.query("INSERT INTO project_tasks(id,project_id,title) VALUES($1,$2,'Internal control')", [internal, f.project]);
+      await assert.rejects(remove(admin, f.project, { id: internal, revision: 0 }), error => error.code === 'P0002');
+    });
     await check('client task RPCs have actual authenticated-only grants and a nonlogin non-bypass executor', async () => {
       for (const signature of signatures) {
         const row = (await db.query(`SELECT has_function_privilege('authenticated',$1,'EXECUTE') AS authenticated, has_function_privilege('anon',$1,'EXECUTE') AS anon, has_function_privilege('service_role',$1,'EXECUTE') AS service, p.prosecdef, p.proconfig, r.rolname AS owner FROM pg_proc p JOIN pg_roles r ON r.oid=p.proowner WHERE p.oid=$1::regprocedure`, [signature])).rows[0];
@@ -91,7 +127,7 @@ export async function checkClientTasks({ db, connect, check, root }) {
         assert.equal(row.service, false, signature);
         assert.equal(row.prosecdef, true, signature);
         assert(row.proconfig.some(value => /^search_path=(""|)$/.test(value)), signature);
-        if (signature.includes('manage_') || signature.includes('act_on_')) assert.equal(row.owner, 'bw_projects_task_executor');
+        if (signature.includes('manage_') || signature.includes('act_on_') || signature.includes('delete_project_')) assert.equal(row.owner, 'bw_projects_task_executor');
       }
       const role = (await db.query("SELECT rolcanlogin,rolsuper,rolbypassrls FROM pg_roles WHERE rolname='bw_projects_task_executor'")).rows[0];
       assert.deepEqual(role, { rolcanlogin: false, rolsuper: false, rolbypassrls: false });
@@ -262,11 +298,32 @@ export async function checkClientTasks({ db, connect, check, root }) {
       await assert.rejects(act(f.customer, f.project, task, 'submit', { response: 'Committed response' }, key), denied);
       assert.deepEqual(await list(f.customer, f.project), []);
     });
+    await check('readiness without an answer retains exact review, retry, denial and correction semantics', async () => {
+      const f = await fixture();
+      let task = await f.publish({ audienceMode: 'selected', selectedProfileIds: [f.customer.profile] });
+      const original = task, key = randomUUID();
+      await assert.rejects(act(f.other, f.project, task, 'submit', { response: '' }), denied);
+      task = safe(await act(f.customer, f.project, task, 'submit', { response: '' }, key));
+      assert.equal(task.workflow, 'submitted'); assert.equal(task.response, ''); assert.equal(task.submission_sequence, 1);
+      assert.equal((await persisted(task)).status, 'in_progress', 'member readiness still awaits staff acceptance');
+      assert.deepEqual(await act(f.customer, f.project, original, 'submit', { response: '' }, key), task);
+      await assert.rejects(act(f.customer, f.project, original, 'submit', { response: '' }), conflict);
+      await assert.rejects(manage(owner, f.project, original, 'accept', { submissionSequence: 1, feedback: '' }), conflict);
+      task = await manage(owner, f.project, task, 'return', { submissionSequence: 1, feedback: 'Please check again.' });
+      task = await act(f.customer, f.project, task, 'submit', { response: '   ' });
+      assert.equal(task.response, ''); assert.equal(task.submission_sequence, 2);
+      task = await manage(owner, f.project, task, 'accept', { submissionSequence: 2, feedback: '' });
+      assert.equal(task.workflow, 'accepted'); assert.equal((await persisted(task)).status, 'done');
+      const history = (await workbench(owner, f.project)).tasks.find(row => row.id === task.id).submissions;
+      assert.deepEqual(history.map(row => [row.sequence, row.response]).sort((a, b) => a[0] - b[0]), [[1, ''], [2, '']]);
+      assert.equal(history.find(row => row.sequence === 1).review_feedback, 'Please check again.');
+      await assert.rejects(act(f.customer, f.project, task, 'submit', { response: '' }), conflict);
+    });
     await check('strict mutation payloads and stale requests fail atomically', async () => {
       const f = await fixture(), task = await f.publish();
       const before = await persisted(task);
       for (const input of [{ response: 'ok', actorProfileId: admin.profile }, { response: 'ok', status: 'done' }, { response: 'ok', client_publication: 'published' }]) await assert.rejects(act(f.customer, f.project, task, 'submit', input), invalid);
-      for (const input of [{}, { response: '' }, { response: 'x'.repeat(20_001) }]) await assert.rejects(act(f.customer, f.project, task, 'submit', input), invalid);
+      for (const input of [{}, { response: null }, { response: 1 }, { response: 'x'.repeat(20_001) }, { response: ' '.repeat(20_001) }]) await assert.rejects(act(f.customer, f.project, task, 'submit', input), invalid);
       await assert.rejects(act(f.customer, f.project, task, 'accept', { submissionSequence: 1, feedback: '' }), invalid);
       await assert.rejects(manage(owner, f.project, task, 'configure', { ...f.config(), projectId: randomUUID() }), invalid);
       await assert.rejects(manage(owner, f.project, task, 'configure', { ...f.config(), title: 'Internal override' }), invalid);

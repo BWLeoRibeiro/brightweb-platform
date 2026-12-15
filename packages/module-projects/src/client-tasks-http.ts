@@ -5,12 +5,14 @@ import {
   isClientTaskUuid,
   parseClientTaskActionRequest,
   parseStaffClientTaskActionRequest,
+  parseStaffClientTaskMutation,
 } from "./client-tasks-contracts";
 import type {
   actOnClientProjectTask,
   getProjectClientTaskWorkbench,
   listClientProjectTasks,
   manageProjectClientTask,
+  deleteProjectClientTask,
 } from "./client-tasks";
 
 type Access =
@@ -24,6 +26,7 @@ export type ClientTasksHttpDependencies = {
   actOnClientProjectTask: typeof actOnClientProjectTask;
   getProjectClientTaskWorkbench: typeof getProjectClientTaskWorkbench;
   manageProjectClientTask: typeof manageProjectClientTask;
+  deleteProjectClientTask: typeof deleteProjectClientTask;
 };
 
 function json(body: unknown, status = 200): Response {
@@ -137,7 +140,8 @@ export function createProjectClientTasksPostHandler(dependencies: ClientTasksHtt
 export function createProjectClientTaskPatchHandler(dependencies: ClientTasksHttpDependencies) {
   return boundary(dependencies, "staff", async (access, request, { id, itemId }) => {
     if (!itemId) throw new ClientTaskBoundaryError("INVALID_INPUT", 400);
-    const input = parseStaffClientTaskActionRequest(await parseBody(request));
+    const input = parseStaffClientTaskMutation(await parseBody(request));
+    if (input.action === "delete") return json({ data: await dependencies.deleteProjectClientTask(access.supabase as never, id, itemId, input) });
     if (input.action === "create") throw new ClientTaskBoundaryError("INVALID_INPUT", 400);
     return json({ data: await dependencies.manageProjectClientTask(access.supabase as never, id, itemId, input) });
   });

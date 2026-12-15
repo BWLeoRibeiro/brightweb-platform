@@ -18,12 +18,14 @@ export type {
   ClientTaskActionRequest,
   StaffClientTask,
   StaffClientTaskActionRequest,
+  DeleteClientTaskRequest,
 } from "./client-tasks-contracts";
 export {
   listClientProjectTasks,
   actOnClientProjectTask,
   getProjectClientTaskWorkbench,
   manageProjectClientTask,
+  deleteProjectClientTask,
 } from "./client-tasks";
 export {
   handleClientProjectTasksGetRequest,

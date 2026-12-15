@@ -1,5 +1,5 @@
 "use client";
-import { TaskRecipientTags, TaskRecipientFilter, matchesTaskRecipient, type TaskRecipientFilterValue } from "./shared/task-recipient-tags";
+import { TaskRecipientTags, TaskRecipientFilter, hasMixedTaskRecipients, matchesTaskRecipient, type TaskRecipientFilterValue } from "./shared/task-recipient-tags";
 import { TaskRecipientSelector } from "./task-recipient-fields";
 
 import { toIsoDate, parseIsoDate } from "./project-detail-create-sheets/date-utils";
@@ -108,6 +108,7 @@ export function ProjectBoardKanban({ canManageItems, canUpdateAssignedTasks = fa
   const { project, tasks: storedTasks, milestones, members } = data;
   const tasks = usePresentedProjectTasks(storedTasks);
   const [recipientFilter, setRecipientFilter] = useState<TaskRecipientFilterValue>("all");
+  const effectiveRecipientFilter = hasMixedTaskRecipients(tasks) ? recipientFilter : "all";
   const [milestoneFilter, setMilestoneFilter] = useState<MilestoneFilterValue>("all");
   const [dragTaskId, setDragTaskId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<TaskStatus | null>(null);
@@ -135,7 +136,7 @@ export function ProjectBoardKanban({ canManageItems, canUpdateAssignedTasks = fa
   const taskStartDateValue = useMemo(() => parseIsoDate(taskStartDate), [taskStartDate]);
   const taskDueDateValue = useMemo(() => parseIsoDate(taskDueDate), [taskDueDate]);
   const milestoneById = useMemo(() => new Map(milestones.map((milestone) => [milestone.id, milestone])), [milestones]);
-  const filteredTasks = useMemo(() => tasks.filter((task) => matchesTaskRecipient(task, recipientFilter) && (milestoneFilter === "all" ? true : milestoneFilter === "__none__" ? !task.milestoneId : task.milestoneId === milestoneFilter)), [milestoneFilter, recipientFilter, tasks]);
+  const filteredTasks = useMemo(() => tasks.filter((task) => matchesTaskRecipient(task, effectiveRecipientFilter) && (milestoneFilter === "all" ? true : milestoneFilter === "__none__" ? !task.milestoneId : task.milestoneId === milestoneFilter)), [milestoneFilter, effectiveRecipientFilter, tasks]);
   const assignableMembers = useMemo(
     () => members.filter((member) => member.role === "owner" || member.role === "contributor"),
     [members],
@@ -295,7 +296,7 @@ export function ProjectBoardKanban({ canManageItems, canUpdateAssignedTasks = fa
   return (
     <TooltipProvider>
       <>
-        <TaskRecipientFilter value={recipientFilter} onChange={setRecipientFilter} />
+        <TaskRecipientFilter tasks={tasks} value={effectiveRecipientFilter} onChange={setRecipientFilter} />
         <MemberTaskLoadStatus />
         <section className="dashboard-reveal grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           {columns.map((column) => {

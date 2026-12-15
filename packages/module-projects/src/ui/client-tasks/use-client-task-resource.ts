@@ -8,7 +8,7 @@ type Request = (path: string, init?: RequestInit) => Promise<Response>;
 const browserRequest: Request = (path, init) => fetch(path, init);
 
 // Keys survive uncertain network outcomes, but never cross a changed request payload.
-export function useClientTaskResource<T>(url: string, request: Request = browserRequest) {
+export function useClientTaskResource<T>(url: string, request: Request = browserRequest, { retainDataOnRefresh = false }: { retainDataOnRefresh?: boolean } = {}) {
   const [data, setData] = useState<T | null>(null);
   const [state, setState] = useState<ResourceState>("loading");
   const [message, setMessage] = useState("");
@@ -20,12 +20,13 @@ export function useClientTaskResource<T>(url: string, request: Request = browser
 
   const refresh = useCallback(async () => {
     const version = ++epoch.current;
-    setData(null);
-    setState("loading");
+    if (!retainDataOnRefresh) setData(null);
+    setState((current) => retainDataOnRefresh && current === "ready" ? "ready" : "loading");
     try {
       const response = await request(url, { cache: "no-store" });
       if (!mounted.current || epoch.current !== version) return;
       if (response.status === 401 || response.status === 403 || response.status === 404) {
+        setData(null);
         requestKeys.current.clear();
         setState("unavailable");
         return;
@@ -36,12 +37,14 @@ export function useClientTaskResource<T>(url: string, request: Request = browser
       setData(payload.data as T);
       setState("ready");
     } catch {
-      if (mounted.current && epoch.current === version) setState("error");
+      if (mounted.current && epoch.current === version) { setData(null); setState("error"); }
     }
-  }, [request, url]);
+  }, [request, url, retainDataOnRefresh]);
 
   useEffect(() => {
     mounted.current = true;
+    setData(null);
+    setState("loading");
     requestKeys.current.clear();
     setMessage("");
     void refresh();

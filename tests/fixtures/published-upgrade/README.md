@@ -11,6 +11,8 @@ Creation recipe (do not regenerate this fixture from candidate source):
 
 The package gate installs the frozen historical lockfile from the public registry and asserts actual old installed versions before testing candidate behavior. It then removes historical overrides, upgrades through the installed candidate CLI against the isolated candidate registry, verifies every historical migration byte and both customization intents, checks doctor and all installed package versions, repeats upgrade with zero writes/appends, typechecks, and builds. The same consumer runs with migrations inside the app and alongside it (client monorepo layout).
 
+The automated cohort uses the release set and machine-readable result file with the candidate CLI. It requires a human review for the appended migrations and checks that a second run reports a no-op and preserves the lockfile. As in the manual cohorts, the test removes old overrides and pins the development CLI to the candidate before upgrading because the local registry contains only candidate packages.
+
 Retain this cohort when adding future supported-release fixtures. Updating the fixture to the current generator would erase the regression evidence it provides.
 
-For a focused local rerun after an updater-only change, `node scripts/check-packed-release.mjs --historical-only` runs the two historical cohorts and explicitly reports that fresh consumers were omitted. CI invokes the script without flags and always runs the complete matrix.
+For a focused local rerun after an updater-only change, `node scripts/check-packed-release.mjs --historical-only` runs all three historical cohorts and explicitly reports that fresh consumers were omitted. CI invokes the script without flags and always runs the complete matrix.

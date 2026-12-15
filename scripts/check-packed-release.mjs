@@ -193,7 +193,24 @@ async function verifyHistoricalUpgrade({ tempRoot, registryUrl, registryEnv, ver
     env: { ...registryEnv, PATH: `${path.join(cliRoot, "node_modules/.bin")}${path.delimiter}${process.env.PATH}` },
     quiet: true,
   });
-  await invoke(["upgrade", "--refresh-starters", "--install", "--package-manager", "pnpm"]);
+  const automated = layout === "automated";
+  const resultPath = path.join(root, "upgrade-result.json");
+  const releasePath = path.join(root, "release-set.json");
+  const args = ["upgrade", "--install", "--package-manager", "pnpm"];
+  if (automated) {
+    await fs.writeFile(releasePath, JSON.stringify({ contractVersion: 1, packages: versions }));
+    args.push("--release-set", releasePath, "--result-file", resultPath);
+  } else {
+    args.push("--refresh-starters");
+  }
+  await invoke(args);
+  if (automated) {
+    const result = JSON.parse(await fs.readFile(resultPath, "utf8"));
+    if (result.status !== "upgraded" || !result.review.required || !result.migrations.appended.length) {
+      throw new Error("Historical release-set upgrade must append migrations and require review");
+    }
+    console.log(`Automated ${result.releaseId}: ${result.migrations.appended.length} migrations appended, ${result.migrations.deferred.length} deferred, human review required.`);
+  }
   await assertInstalledVersions(appRoot, versions);
   const after = await migrationSnapshot(migrationsDir);
   for (const [name, content] of Object.entries(before)) {
@@ -205,7 +222,13 @@ async function verifyHistoricalUpgrade({ tempRoot, registryUrl, registryEnv, ver
   const upgradedManifest = JSON.parse(await fs.readFile(path.join(appRoot, ".brightweb/app-manifest.json"), "utf8"));
   if (upgradedManifest.scaffoldFiles[ownedPath]?.intent !== "owned" || upgradedManifest.scaffoldFiles[skippedPath]?.intent !== "skipped") throw new Error(`${layout}: upgrade discarded customization ownership intent`);
   await invoke(["doctor"]);
-  const second = await invoke(["upgrade", "--refresh-starters", "--install", "--package-manager", "pnpm"]);
+  const lockPath = path.join(appRoot, "pnpm-lock.yaml");
+  const lock = await fs.readFile(lockPath, "utf8");
+  const second = await invoke(args);
+  if (automated) {
+    if (JSON.parse(await fs.readFile(resultPath, "utf8")).status !== "no-op") throw new Error("Release-set retry was not a no-op");
+    if (await fs.readFile(lockPath, "utf8") !== lock) throw new Error("Release-set retry changed lockfile");
+  }
   if (!second.stdout.includes("Applied 0 managed changes, removed 0 obsolete managed files, and added 0 new migrations.")) throw new Error(`${layout}: second upgrade was not a no-op:\n${second.stdout}`);
   if (JSON.stringify(await migrationSnapshot(migrationsDir)) !== JSON.stringify(after)) throw new Error(`${layout}: retry changed migration history`);
   await run("npx", ["--yes", "pnpm@11", "lint"], { cwd: appRoot, env: registryEnv, quiet: true });
@@ -353,7 +376,7 @@ async function main() {
     // executable from its local node_modules/.bin during the first upgrade.
     const cliRoot = path.join(tempRoot, "candidate-cli");
     await run("npm", ["install", "--prefix", cliRoot, "--ignore-scripts", "--no-audit", "--no-fund", `create-bw-app@${versions["create-bw-app"]}`, "pnpm@11.25.0"], { env: registryEnv, quiet: true });
-    for (const layout of (externalOnly ? [] : ["local", "parent"])) {
+    for (const layout of (externalOnly ? [] : ["automated", "local", "parent"])) {
       await verifyHistoricalUpgrade({ tempRoot, registryUrl, registryEnv, versions, layout, cliRoot });
     }
 

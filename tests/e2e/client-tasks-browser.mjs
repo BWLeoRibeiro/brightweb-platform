@@ -275,12 +275,12 @@ export async function runConsumerChecks({ appUrl, backend, user, project, staffP
       const row = clientPage.locator(`[data-client-task-id="${task.id}"]`);
       ({ task } = await uiMutation(clientPage, `${clientCollectionPath}/${task.id}`, "start", () => row.getByRole("button", { name: "Iniciar tarefa", exact: true }).click()));
       await expect(row.getByText("Em curso", { exact: true })).toBeVisible();
-      await row.getByLabel("Resposta", { exact: true }).fill(firstResponse);
-      ({ task, request: submitRequest } = await uiMutation(clientPage, `${clientCollectionPath}/${task.id}`, "submit", () => row.getByRole("button", { name: "Enviar para revisão", exact: true }).click()));
+      await row.getByLabel("Resposta (opcional)", { exact: true }).fill(firstResponse);
+      ({ task, request: submitRequest } = await uiMutation(clientPage, `${clientCollectionPath}/${task.id}`, "submit", () => row.getByRole("button", { name: "Marcar como pronta e enviar para revisão", exact: true }).click()));
       submittedFirst = task;
       assert.equal(task.workflow, "submitted"); assert.equal(task.submissionSequence, 1);
-      await expect(row.getByText("Em revisão", { exact: true })).toBeVisible();
-      await expect(row.getByLabel("Resposta", { exact: true })).toHaveCount(0);
+      await expect(row.getByText("Pronta · A aguardar revisão", { exact: true })).toBeVisible();
+      await expect(row.getByLabel("Resposta (opcional)", { exact: true })).toHaveCount(0);
       await screen(clientPage, "06-client-first-submission-readonly");
       const sheet = await openStaffTask();
       await expect(sheet.getByTestId("client-task-review").getByRole("heading")).toContainText("versão 1");
@@ -292,13 +292,13 @@ export async function runConsumerChecks({ appUrl, backend, user, project, staffP
       await closeSheet(staffPage);
       await refreshClient();
       await expect(row.getByText(feedback, { exact: true })).toBeVisible();
-      await expect(row.getByLabel("Resposta", { exact: true })).toHaveValue(firstResponse);
+      await expect(row.getByLabel("Resposta (opcional)", { exact: true })).toHaveValue(firstResponse);
       await screen(clientPage, "08-client-returned-feedback");
     });
     await stage("client resubmits; stale staff review rejects; exact second version is accepted", async () => {
       const row = clientPage.locator(`[data-client-task-id="${task.id}"]`);
-      await row.getByLabel("Resposta", { exact: true }).fill(secondResponse);
-      ({ task, request: submitRequest } = await uiMutation(clientPage, `${clientCollectionPath}/${task.id}`, "submit", () => row.getByRole("button", { name: "Enviar para revisão", exact: true }).click()));
+      await row.getByLabel("Resposta (opcional)", { exact: true }).fill(secondResponse);
+      ({ task, request: submitRequest } = await uiMutation(clientPage, `${clientCollectionPath}/${task.id}`, "submit", () => row.getByRole("button", { name: "Marcar como pronta e enviar para revisão", exact: true }).click()));
       submittedSecond = task;
       assert.equal(task.submissionSequence, 2);
       const stale = await staffContext.request.patch(`${appUrl}${collectionPath}/${task.id}`, { data: { requestId: randomUUID(), expectedRevision: submittedFirst.revision, action: "accept", input: { submissionSequence: submittedFirst.submissionSequence, feedback: "stale decision" } } });
@@ -319,7 +319,7 @@ export async function runConsumerChecks({ appUrl, backend, user, project, staffP
       await refreshClient();
       await expect(row.getByText("Aceite", { exact: true })).toBeVisible();
       await expect(row.getByText(secondResponse, { exact: true })).toBeVisible();
-      await expect(row.getByLabel("Resposta", { exact: true })).toHaveCount(0);
+      await expect(row.getByLabel("Resposta (opcional)", { exact: true })).toHaveCount(0);
       await clientPage.reload();
       await expect(clientPage.locator(`[data-client-task-id="${task.id}"]`).getByText("Aceite", { exact: true })).toBeVisible();
       await screen(clientPage, "10-client-accepted-after-reload");
@@ -343,16 +343,16 @@ export async function runConsumerChecks({ appUrl, backend, user, project, staffP
       await closeSheet(staffPage);
       await refreshClient();
       const row = clientPage.locator(`[data-client-task-id="${task.id}"]`);
-      await expect(row.getByLabel("Resposta", { exact: true })).toHaveValue("");
+      await expect(row.getByLabel("Resposta (opcional)", { exact: true })).toHaveValue("");
       await expect(row.getByText(secondResponse, { exact: true })).toHaveCount(0);
       await screen(clientPage, "12-republished-clean-generation");
     });
     await stage("current organization revocation clears an already-open client session and denies receipt replay", async () => {
       const row = clientPage.locator(`[data-client-task-id="${task.id}"]`);
-      await row.getByLabel("Resposta", { exact: true }).fill("Texto privado ainda não enviado antes da revogação.");
+      await row.getByLabel("Resposta (opcional)", { exact: true }).fill("Texto privado ainda não enviado antes da revogação.");
       await rest(`/rest/v1/organization_members?organization_id=eq.${project.organizationId}&profile_id=eq.${customer.profileId}`, { method: "DELETE" });
       allowRevocationDenial = true;
-      await uiMutation(clientPage, `${clientCollectionPath}/${task.id}`, "submit", () => row.getByRole("button", { name: "Enviar para revisão", exact: true }).click(), 403);
+      await uiMutation(clientPage, `${clientCollectionPath}/${task.id}`, "submit", () => row.getByRole("button", { name: "Marcar como pronta e enviar para revisão", exact: true }).click(), 403);
       await expect(row).toHaveCount(0);
       await expect(clientPage.getByText(instructions, { exact: true })).toHaveCount(0);
       await expect(clientPage.locator("textarea")).toHaveCount(0);

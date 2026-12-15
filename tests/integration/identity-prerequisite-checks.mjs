@@ -29,7 +29,7 @@ export async function checkIdentityMigrationPrerequisites({ cluster, check, root
       for (const file of (await readdir(folder)).filter(file => file.endsWith('.sql')).sort()) {
         const sql = await readFile(path.join(folder, file), 'utf8');
         if (file.startsWith(boundary)) identity[module] = sql;
-        else migrations.push({ file, sql });
+        else if (file.split('_')[0] < boundary) migrations.push({ file, sql });
       }
     }
     for (const { sql } of migrations.sort((a, b) => a.file.split('_')[0].localeCompare(b.file.split('_')[0]))) await db.query(sql);

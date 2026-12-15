@@ -1,0 +1,9 @@
+@layer theme, base, components, utilities;
+
+@import "tailwindcss";
+@import "@brightweblabs/theme/css";
+@import "@brightweblabs/core-auth/tokens.css";
+
+@source "../../../packages/ui/src";
+@source "../../../packages/app-shell/src";
+@source "../../../packages/core-auth/src";
