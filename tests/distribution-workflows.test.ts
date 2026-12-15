@@ -49,14 +49,49 @@ test("only the approval-gated publishing job can mint OIDC tokens", () => {
   assert.match(version.if, /conclusion == 'success'/);
   assert.equal(version.permissions["id-token"], undefined);
   const pr = version.steps.find((step: any) => step.id === "version");
+  assert.equal(pr.uses, "changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d");
   assert.equal(pr.with.version, "pnpm release:version");
   assert.equal(pr.with.publish, undefined);
+  assert.equal(pr.with.commitMode, "github-api");
+  assert.equal(pr.with["github-token"], "${{ steps.version-token.outputs.token || secrets.GITHUB_TOKEN }}");
+  assert.equal(pr.env?.GITHUB_TOKEN, undefined);
   assert.equal(version.steps.find((step: any) => step.id === "gate").if, "steps.version.outputs.hasChangesets == 'false'");
   assert.equal(publish.needs, "version");
   assert.equal(publish.if, "needs.version.outputs.publish == 'true'");
   assert.equal(publish.environment, "npm-publish");
   assert.equal(publish.permissions["id-token"], "write");
   assert.equal(publish.permissions["pull-requests"], undefined);
+  const publishAction = publish.steps.find((step: any) => step.id === "changesets");
+  assert.equal(publishAction.uses, "changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d");
+});
+
+test("release workflow disables package-manager caching and scopes the optional Version PR token narrowly", () => {
+  for (const jobName of ["version", "release"] as const) {
+    const setupNode = release.jobs[jobName].steps.find((step: any) => step.uses?.startsWith("actions/setup-node@"));
+    assert.ok(setupNode, `release.yml:${jobName} must configure actions/setup-node`);
+    assert.equal(setupNode.with["package-manager-cache"], false, `release.yml:${jobName} must disable package-manager-cache`);
+    assert.equal(setupNode.with.cache, undefined, `release.yml:${jobName} must not enable pnpm cache`);
+  }
+  for (const [label, wf] of [["distribute-release.yml", distribute], ["client-upgrade.yml", client]] as const) {
+    for (const step of steps(wf).filter((s: any) => s.uses?.startsWith("actions/setup-node@"))) {
+      assert.equal(step.with["package-manager-cache"], false, `${label} must disable package-manager-cache`);
+      assert.equal(step.with.cache, undefined, `${label} must not enable cache`);
+    }
+  }
+
+  const versionSteps = release.jobs.version.steps;
+  const verifyIndex = versionSteps.findIndex((step: any) => step.name === "Verify successful CI commit is current main");
+  const tokenIndex = versionSteps.findIndex((step: any) => step.id === "version-token");
+  assert.ok(verifyIndex >= 0 && tokenIndex > verifyIndex, "version-token must run after verifying current main");
+  const tokenStep = versionSteps[tokenIndex];
+  assert.match(tokenStep.uses, /^actions\/create-github-app-token@[a-f0-9]{40}$/);
+  assert.equal(tokenStep.if, "vars.BW_VERSION_PR_APP_ID != ''");
+  const permissions = Object.keys(tokenStep.with).filter((key) => key.startsWith("permission-")).sort();
+  assert.deepEqual(permissions, ["permission-contents", "permission-pull-requests"]);
+  assert.equal(tokenStep.with["permission-contents"], "write");
+  assert.equal(tokenStep.with["permission-pull-requests"], "write");
+  assert.equal(tokenStep.with["permission-actions"], undefined);
+  assert.equal(tokenStep.with["permission-id-token"], undefined);
 });
 
 test("publication requires an exact SHA, protected environment, recorded approval and current main", async (t) => {

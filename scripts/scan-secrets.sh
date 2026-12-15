@@ -14,8 +14,36 @@ case "$(uname -sm)" in
   'Darwin arm64') platform=darwin_arm64; digest=b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5 ;;
   *) echo "Unsupported scanner platform" >&2; exit 1 ;;
 esac
-curl -fsSL --retry 3 "https://github.com/gitleaks/gitleaks/releases/download/v$version/gitleaks_${version}_$platform.tar.gz" -o scanner.tgz
+
+archive_name="gitleaks_${version}_${platform}.tar.gz"
+cache_dir="${BW_GITLEAKS_CACHE_DIR:-}"
+use_cached=0
+
+if [[ -n "$cache_dir" ]]; then
+  cached_archive="$cache_dir/$archive_name"
+  if [[ -f "$cached_archive" && ! -L "$cached_archive" ]]; then
+    if echo "$digest  $cached_archive" | shasum -a 256 -c - >/dev/null 2>&1; then
+      cp "$cached_archive" scanner.tgz
+      use_cached=1
+    else
+      rm -f "$cached_archive"
+    fi
+  fi
+fi
+
+if [[ "$use_cached" -ne 1 ]]; then
+  curl -fsSL --retry 3 "https://github.com/gitleaks/gitleaks/releases/download/v$version/$archive_name" -o scanner.tgz
+fi
+
 echo "$digest  scanner.tgz" | shasum -a 256 -c -
+
+if [[ "$use_cached" -ne 1 && -n "$cache_dir" ]]; then
+  mkdir -p "$cache_dir"
+  tmp_cached="$cache_dir/.${archive_name}.$$.tmp"
+  cp scanner.tgz "$tmp_cached"
+  mv -f "$tmp_cached" "$cache_dir/$archive_name"
+fi
+
 tar -xzf scanner.tgz gitleaks
 printf '[extend]\nuseDefault = true\n' > rules.toml
 touch .gitleaksignore
