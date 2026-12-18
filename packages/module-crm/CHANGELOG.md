@@ -1,5 +1,12 @@
 # @brightweblabs/module-crm
 
+## 0.18.9
+
+### Patch Changes
+
+- Updated dependencies [503bfa7]
+  - @brightweblabs/module-orgs@0.8.0
+
 ## 0.18.8
 
 ### Patch Changes
