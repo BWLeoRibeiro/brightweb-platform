@@ -53,3 +53,10 @@ export {
   type OrganizationInviteSummary,
   type OrganizationMemberView,
 } from "./invitations";
+export {
+  buildDefaultOrganizationInviteEmail,
+  configureOrganizationInviteEmail,
+  type OrganizationInviteEmailContext,
+  type OrganizationInviteEmailMessage,
+  type OrganizationInviteEmailRenderer,
+} from "./invite-email";
