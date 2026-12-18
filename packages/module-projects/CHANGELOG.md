@@ -1,5 +1,12 @@
 # @brightweblabs/module-projects
 
+## 0.21.2
+
+### Patch Changes
+
+- Updated dependencies [503bfa7]
+  - @brightweblabs/module-orgs@0.8.0
+
 ## 0.21.1
 
 ### Patch Changes
